@@ -31,3 +31,9 @@ Preview removal with `./uninstall.ps1 -WhatIf`. Running `./uninstall.ps1` moves 
 ## License
 
 MIT
+
+## Windows delivery
+
+Pull requests and branch pushes run checks and navigation tests, then build Forge-Setup.exe, Forge-Windows.zip, Forge-Source.zip and SHA256SUMS.txt. The per-user installer uses LocalAppData/Programs/Forge. Use one installation method to avoid duplicate shortcuts. The source archive omits bundled installers and editor settings.
+
+Only an existing published stable release tagged vMAJOR.MINOR.PATCH matching the project version can receive assets. The release event or a manual run on that tag rebuilds and checks the package. Upload runs in a separate job with no source checkout and refuses to overwrite assets. No workflow creates tags or releases. Builds are unsigned.

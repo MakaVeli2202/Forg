@@ -1,6 +1,6 @@
 # Forge verification checklist
 
-Baseline GitHub main e85a03322cc7ff8eb7c39902277edd37267357c5. Compare the offline working tree before any merge. This is a review branch. No release or signing step runs.
+Baseline GitHub main e85a03322cc7ff8eb7c39902277edd37267357c5. Compare the offline working tree before any merge. This is a review branch. Branch runs do not upload release assets. No signing step runs.
 
 ## Inventory and pending Windows acceptance
 

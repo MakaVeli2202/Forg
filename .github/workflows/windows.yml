@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, improve/forg-reliability]
   workflow_dispatch:
+  release:
+    types: [published]
 permissions:
   contents: read
 jobs:
@@ -26,18 +28,43 @@ jobs:
         run: |
           ./tests/Preview.ps1
           ./tests/Smoke.ps1
-      - name: Package verified outputs
+      - name: Verify pinned Inno Setup package
         run: |
-          foreach ($item in 'Forge.exe','Config/apps.json','Config/dns.json','Config/tweaks.json') {
-            if (!(Test-Path -LiteralPath "publish/$item")) { throw "Missing $item" }
-          }
-          Compress-Archive -Path publish/Forge.exe,publish/Config -DestinationPath Forge-win-x64.zip
-          (Get-FileHash Forge-win-x64.zip -Algorithm SHA256).Hash | Set-Content Forge-win-x64.sha256
+          $tools = Join-Path $env:RUNNER_TEMP 'inno.zip'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' -OutFile $tools
+          if ((Get-FileHash $tools -Algorithm SHA256).Hash -ne 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4') { throw 'Unexpected installer tools package' }
+          Expand-Archive -LiteralPath $tools -DestinationPath "$env:RUNNER_TEMP\inno"
+      - name: Build installer and verify archives
+        run: ./build-release.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Forge-win-x64-${{ github.sha }}
-          path: |
-            Forge-win-x64.zip
-            Forge-win-x64.sha256
+          path: dist/*
           if-no-files-found: error
           retention-days: 7
+
+  attach:
+    needs: verify
+    if: github.ref_type == 'tag' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: forge-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Forge-win-x64-${{ github.sha }}
+      - name: Attach verified files to an existing stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          state=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
+          [[ "$state" == false ]]
+          sha256sum --check SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" Forge-Setup.exe Forge-Windows.zip Forge-Source.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
