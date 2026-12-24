@@ -376,26 +376,6 @@ public partial class TweaksView : UserControl
             return;
         }
 
-        var result = MessageBox.Show(
-            "Apply the Gaming Preset?\n\n" +
-            "This will apply these recommended tweaks for gaming:\n" +
-            "- Game Mode (ON)\n" +
-            "- Ultimate Performance Profile\n" +
-            "- Hibernation (OFF)\n" +
-            "- Background Apps (OFF)\n" +
-            "- Delivery Optimization (OFF)\n" +
-            "- Services (Set to Manual)\n" +
-            "- Visual Effects (Best Performance)\n\n" +
-            "Continue?",
-            "Gaming Preset",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning, MessageBoxResult.No);
-
-        if (result != MessageBoxResult.Yes)
-        {
-            return;
-        }
-
         string[] gamingTweakIds =
         [
             "GameMode",
@@ -412,6 +392,21 @@ public partial class TweaksView : UserControl
         var selected = tweaks
             .Where(t => gamingTweakIds.Contains(t.Id))
             .ToList();
+
+        if (selected.Count != gamingTweakIds.Length)
+        {
+            MessageBox.Show("The built-in Gaming Preset is incomplete.", "Gaming Preset",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        string plan = string.Join("\n", selected.Select(tweak =>
+            $"- {tweak.Name}" + (tweak.IsApplied == true ? " (already applied)" : "")));
+        if (MessageBox.Show(Window.GetWindow(this),
+            $"Review the Gaming Preset changes:\n\n{plan}\n\n" +
+            "Windows settings and service startup may change. Back up before continuing.",
+            "Gaming Preset", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            != MessageBoxResult.Yes) return;
 
         BeginBusy($"Applying Gaming Preset ({selected.Count} tweaks)...");
 

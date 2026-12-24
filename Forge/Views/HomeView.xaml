@@ -7,8 +7,8 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
-    <Grid MinWidth="1000" Margin="24,20,24,20">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid Margin="24,20,24,20">
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -42,22 +42,12 @@
 
         <!-- FEATURE CARDS (4 in a row) -->
 
-        <Grid Grid.Row="1"
-              Margin="0,0,0,16">
-
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
+        <UniformGrid x:Name="FeatureCards" Grid.Row="1" Columns="4"
+                     SizeChanged="HomeGrid_SizeChanged" Margin="-6,0,-6,10">
 
             <!-- Card 1: Bulk Install Apps -->
 
-            <Button Grid.Column="0"
+            <Button Margin="6"
                     Style="{StaticResource FeatureCardStyle}"
                     Click="Navigate_Click"
                     Tag="apps">
@@ -115,7 +105,7 @@
 
             <!-- Card 2: Privacy & Performance -->
 
-            <Button Grid.Column="2"
+            <Button Margin="6"
                     Style="{StaticResource FeatureCardStyle}"
                     Click="Navigate_Click"
                     Tag="tweaks">
@@ -173,7 +163,7 @@
 
             <!-- Card 3: Manage Updates -->
 
-            <Button Grid.Column="4"
+            <Button Margin="6"
                     Style="{StaticResource FeatureCardStyle}"
                     Click="Navigate_Click"
                     Tag="updates">
@@ -231,7 +221,7 @@
 
             <!-- Card 4: Verify Windows ISO -->
 
-            <Button Grid.Column="6"
+            <Button Margin="6"
                     Style="{StaticResource FeatureCardStyle}"
                     Click="Navigate_Click"
                     Tag="iso">
@@ -287,21 +277,16 @@
                 </Grid>
             </Button>
 
-        </Grid>
+        </UniformGrid>
 
         <!-- BOTTOM ROW: Quick Tools + System Status -->
 
-        <Grid Grid.Row="2">
-
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
+        <UniformGrid x:Name="DetailCards" Grid.Row="2" Columns="2"
+                     SizeChanged="HomeGrid_SizeChanged" Margin="-8,0,-8,0">
 
             <!-- QUICK TOOLS -->
 
-            <Border Grid.Column="0"
+            <Border Margin="8,0,8,12"
                     Background="#99252526"
                     BorderBrush="#2A2A2A"
                     BorderThickness="1"
@@ -529,7 +514,7 @@
 
             <!-- SYSTEM STATUS -->
 
-            <Border Grid.Column="2"
+            <Border Margin="8,0,8,12"
                     Background="#99252526"
                     BorderBrush="#2A2A2A"
                     BorderThickness="1"
@@ -602,7 +587,7 @@
 
                             <TextBlock Grid.Column="2"
                                        x:Name="StatusWindows"
-                                       Text="Windows 11 Pro"
+                                       Text="Reading system information..."
                                        Foreground="#E8E0D8"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
@@ -640,7 +625,7 @@
 
                             <TextBlock Grid.Column="2"
                                        x:Name="StatusHealth"
-                                       Text="All Good"
+                                       Text="Not checked"
                                        Foreground="#E8E0D8"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
@@ -678,7 +663,7 @@
 
                             <TextBlock Grid.Column="2"
                                        x:Name="StatusUpdates"
-                                       Text="Up to Date"
+                                       Text="Check on Updates page"
                                        Foreground="#E8E0D8"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
@@ -716,7 +701,7 @@
 
                             <TextBlock Grid.Column="2"
                                        x:Name="StatusStorage"
-                                       Text="1.2 TB free"
+                                       Text="Reading system information..."
                                        Foreground="#E8E0D8"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
@@ -754,7 +739,7 @@
 
                             <TextBlock Grid.Column="2"
                                        x:Name="StatusMemory"
-                                       Text="32 GB"
+                                       Text="Reading system information..."
                                        Foreground="#E8E0D8"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
@@ -793,7 +778,7 @@
 
                             <TextBlock Grid.Column="2"
                                        x:Name="StatusGpu"
-                                       Text="Detecting..."
+                                       Text="Reading system information..."
                                        Foreground="#E8E0D8"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
@@ -831,7 +816,7 @@
 
                             <TextBlock Grid.Column="2"
                                        x:Name="StatusCpu"
-                                       Text="AMD Ryzen 9 7900X"
+                                       Text="Reading system information..."
                                        Foreground="#E8E0D8"
                                        FontSize="12.5"
                                        FontWeight="SemiBold"
@@ -845,7 +830,7 @@
 
             </Border>
 
-        </Grid>
+        </UniformGrid>
 
         <!-- Hidden data binding elements (required by code-behind) -->
 

@@ -31,6 +31,31 @@ async Task Throws<T>(Func<Task> action, string description) where T : Exception
 
 var apps = AppService.LoadApps();
 Check(apps.Count > 0 && apps.All(a => File.Exists("Forge" + a.Icon)), $"{apps.Count} catalog icons");
+var directory = Directory.CreateTempSubdirectory("forge-selection-");
+try
+{
+    string path = Path.Combine(directory.FullName, "selection.json");
+    var chosen = apps.Take(2).ToArray();
+    foreach (var app in chosen) app.IsSelected = true;
+    AppSelectionFile.Save(path, apps);
+    Check(AppSelectionFile.Read(path).SetEquals(chosen.Select(AppSelectionFile.Key)), "selection file round-trip");
+    AppSelectionFile.Save(path, []);
+    Check(AppSelectionFile.Read(path).Count == 0, "replace selection file atomically");
+    File.WriteAllText(path, """{"Version":1,"Apps":["winget:Example.App","WINGET:example.app"]}""");
+    Check(AppSelectionFile.Read(path).Count == 1, "selection IDs are case-insensitive");
+    File.WriteAllText(path, """{"Version":1,"Apps":[],"command":"unsafe"}""");
+    await Throws<JsonException>(() => Task.FromResult(AppSelectionFile.Read(path)), "selection rejects command fields");
+    File.WriteAllText(path, """{"Version":2,"Apps":[]}""");
+    await Throws<InvalidDataException>(() => Task.FromResult(AppSelectionFile.Read(path)), "selection rejects unknown versions");
+    File.WriteAllText(path, new string(' ', 70000));
+    await Throws<InvalidDataException>(() => Task.FromResult(AppSelectionFile.Read(path)), "selection rejects large files");
+}
+finally
+{
+    directory.Delete(recursive: true);
+}
+Check(apps.DistinctBy(AppSelectionFile.Key, StringComparer.OrdinalIgnoreCase).Count() == apps.Count,
+    "catalog selection identifiers are unique");
 var tweaks = JsonSerializer.Deserialize<List<TweakItem>>(File.ReadAllText("Forge/Config/tweaks.json"))!;
 Check(tweaks.Count > 0 && tweaks.DistinctBy(t => t.Id).Count() == tweaks.Count, $"{tweaks.Count} unique tweak IDs");
 var dns = JsonDocument.Parse(File.ReadAllText("Forge/Config/dns.json")).RootElement;

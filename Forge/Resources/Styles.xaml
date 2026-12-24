@@ -2,6 +2,16 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
+    <Style x:Key="ForgeKeyboardFocus" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border Margin="2" CornerRadius="6" BorderThickness="2" BorderBrush="#FFB155"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Dark themed tooltips -->
 
     <Style TargetType="ToolTip">
@@ -18,6 +28,7 @@
 
     <Style x:Key="NavButtonStyle"
            TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ForgeKeyboardFocus}"/>
 
         <Setter Property="Height" Value="36"/>
         <Setter Property="Margin" Value="0,2"/>
@@ -86,6 +97,7 @@
 
     <Style x:Key="ForgeButtonStyle"
        TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ForgeKeyboardFocus}"/>
 
         <Setter Property="Foreground" Value="#E8E0D8"/>
         <Setter Property="Background" Value="#99252526"/>
@@ -243,6 +255,7 @@
 
     <Style x:Key="TitleBarButtonStyle"
            TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ForgeKeyboardFocus}"/>
 
         <Setter Property="Foreground" Value="#9A9088"/>
         <Setter Property="Background" Value="Transparent"/>
@@ -276,6 +289,7 @@
     <!-- Feature card button style -->
 
     <Style x:Key="FeatureCardStyle" TargetType="Button">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource ForgeKeyboardFocus}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Cursor" Value="Hand"/>

@@ -338,7 +338,7 @@
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Right">
 
-                    <StackPanel Orientation="Horizontal">
+                    <WrapPanel>
 
                         <Button x:Name="BtnSelectAll"
                                 Content="Select All"
@@ -372,7 +372,16 @@
                                 ToolTip="Clear all selections"
                                 Click="BtnClearSelection_Click"/>
 
-                    </StackPanel>
+                        <Button x:Name="BtnImportSelection" Content="Import selection"
+                                Style="{StaticResource ForgeButtonStyle}" FontSize="11" Margin="6,0,0,0"
+                                ToolTip="Load selections from a Forge JSON file"
+                                Click="ImportSelection_Click"/>
+                        <Button x:Name="BtnExportSelection" Content="Export selection"
+                                Style="{StaticResource ForgeButtonStyle}" FontSize="11" Margin="6,0,0,0"
+                                ToolTip="Save the selected catalog entries to a Forge JSON file"
+                                Click="ExportSelection_Click"/>
+
+                    </WrapPanel>
 
                 </Border>
 

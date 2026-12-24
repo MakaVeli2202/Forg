@@ -1,3 +1,6 @@
+using System.IO;
+using System.Text.Json;
+using Microsoft.Win32;
 using Forge.Models;
 using Forge.Services;
 using System.Diagnostics;
@@ -719,6 +722,61 @@ public partial class AppsView : UserControl
         UpdateSelectionButtons();
     }
 
+    private const string SelectionFileFilter = "Forge app selection (*.json)|*.json";
+
+    private void ImportSelection_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _apps.Count == 0) return;
+        var owner = Window.GetWindow(this);
+        var dialog = new OpenFileDialog { Filter = SelectionFileFilter };
+        if (dialog.ShowDialog(owner) != true) return;
+
+        try
+        {
+            var ids = AppSelectionFile.Read(dialog.FileName);
+            var matched = _apps.Where(app => ids.Contains(AppSelectionFile.Key(app))).ToList();
+            var missing = ids.Count - matched.Select(AppSelectionFile.Key)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (matched.Count == 0 && ids.Count > 0)
+            {
+                MessageBox.Show(owner, "None of the saved apps exist in this catalog.", "Import selection");
+                return;
+            }
+            string summary = $"Replace the current selection with {matched.Count} catalog entries?";
+            if (missing > 0) summary += $"\n\nUnavailable entries: {missing}";
+            summary += "\n\nYou can review your selection before installing.";
+            if (MessageBox.Show(owner, summary, "Import selection", MessageBoxButton.YesNo,
+                MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            foreach (var app in _apps) app.IsSelected = ids.Contains(AppSelectionFile.Key(app));
+            UpdateStatistics();
+            LogInfo($"Imported {matched.Count} app selections. Unavailable entries: {missing}.");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+        {
+            MessageBox.Show(owner, "Could not read a valid Forge app selection file.", "Import selection",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ExportSelection_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || _apps.Count == 0) return;
+        var owner = Window.GetWindow(this);
+        var dialog = new SaveFileDialog { Filter = SelectionFileFilter, FileName = "forge-apps.json" };
+        if (dialog.ShowDialog(owner) != true) return;
+
+        try
+        {
+            AppSelectionFile.Save(dialog.FileName, _apps);
+            LogInfo("Saved app selections.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(owner, "Could not save the Forge app selection file.", "Export selection",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void BtnSelectAll_Click(
     object sender,
     RoutedEventArgs e)
@@ -763,6 +821,8 @@ public partial class AppsView : UserControl
         BtnUninstall.IsEnabled = !busy;
         BtnDetectInstalled.IsEnabled = !busy;
         BtnCancel.IsEnabled = busy;
+        BtnImportSelection.IsEnabled = !busy;
+        BtnExportSelection.IsEnabled = !busy;
         BtnSelectAll.IsEnabled = !busy;
         BtnSelectRecommended.IsEnabled = !busy;
         BtnClearSelection.IsEnabled = !busy;

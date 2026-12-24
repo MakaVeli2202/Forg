@@ -158,6 +158,13 @@ public partial class HomeView : UserControl
         }
     }
 
+    private void HomeGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Primitives.UniformGrid grid) return;
+        grid.Columns = grid == FeatureCards ? (e.NewSize.Width < 940 ? 2 : 4)
+            : (e.NewSize.Width < 720 ? 1 : 2);
+    }
+
     private void Navigate_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is string page)
