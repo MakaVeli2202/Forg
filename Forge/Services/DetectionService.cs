@@ -1,5 +1,5 @@
 ﻿using Forge.Models;
-using System.Diagnostics;
+using Forge.Services.PackageManager;
 
 namespace Forge.Services;
 
@@ -26,7 +26,7 @@ public class DetectionService
             }
         }
 
-        var output = await GetWingetListAsync();
+        var output = await WingetPackageManager.QueryAsync(false);
         var lines = output
             .Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.TrimStart())
@@ -48,7 +48,7 @@ public class DetectionService
         AppCacheService.SetInstalledIds(installedIds);
     }
 
-    private static bool LineMatchesApp(
+    internal static bool LineMatchesApp(
         string line,
         AppItem app)
     {
@@ -61,13 +61,12 @@ public class DetectionService
         }
 
         if (!string.IsNullOrWhiteSpace(app.WingetId) &&
-            columns.Any(column =>
-                column.Equals(app.WingetId, StringComparison.OrdinalIgnoreCase)))
+            columns[1].Split(' ')[0].Equals(app.WingetId, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        if (!string.IsNullOrWhiteSpace(app.Name) &&
+        if (string.IsNullOrWhiteSpace(app.WingetId) && !string.IsNullOrWhiteSpace(app.Name) &&
             columns[0].Equals(app.Name, StringComparison.OrdinalIgnoreCase))
         {
             return true;
@@ -76,26 +75,4 @@ public class DetectionService
         return false;
     }
 
-    private static async Task<string> GetWingetListAsync()
-    {
-        using var _currentProcess = new Process();
-
-        _currentProcess.StartInfo = new ProcessStartInfo
-        {
-            FileName = "winget",
-            Arguments = "list",
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-
-        _currentProcess.Start();
-
-        string output =
-            await _currentProcess.StandardOutput.ReadToEndAsync();
-
-        await _currentProcess.WaitForExitAsync();
-
-        return output;
-    }
 }

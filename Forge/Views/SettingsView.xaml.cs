@@ -33,7 +33,8 @@ public partial class SettingsView : UserControl
                 : System.Windows.Media.Brushes.OrangeRed;
 
             _loading = true;
-            StartupCheck.IsChecked = IsStartupEnabled();
+            try { StartupCheck.IsChecked = IsStartupEnabled(); }
+            catch { StartupCheck.IsEnabled = false; StartupCheck.ToolTip = "Cannot read sign-in settings."; }
             _loading = false;
         };
     }
@@ -60,13 +61,14 @@ public partial class SettingsView : UserControl
         }
         catch
         {
+            MessageBox.Show("Could not open the configuration folder.", "Forge");
         }
     }
 
     private void ReloadCatalogs_Click(object sender, RoutedEventArgs e)
     {
         MessageBox.Show(
-            "Catalogs reload automatically each time you open the Apps or Tweaks pages.",
+            "Reopen Apps to reload apps.json. Tweak commands are built into Forge.",
             "Forge",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
@@ -74,10 +76,12 @@ public partial class SettingsView : UserControl
 
     private void ClearCache_Click(object sender, RoutedEventArgs e)
     {
-        Services.AppCacheService.Clear();
+        if (MessageBox.Show("Clear cached app detection results?", "Forge", MessageBoxButton.YesNo,
+            MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        bool cleared = Services.AppCacheService.Clear();
 
         MessageBox.Show(
-            "App cache cleared. The next page load will perform a fresh scan.",
+            cleared ? "App cache cleared. Reopen Apps for a fresh scan." : "Could not delete the cache.",
             "Forge",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
@@ -110,6 +114,10 @@ public partial class SettingsView : UserControl
         }
         catch
         {
+            _loading = true;
+            StartupCheck.IsChecked = !StartupCheck.IsChecked;
+            _loading = false;
+            MessageBox.Show("Could not change sign-in settings.", "Forge");
         }
     }
 }

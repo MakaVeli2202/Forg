@@ -80,7 +80,7 @@
                            FontWeight="Bold"
                            Foreground="#6E6460"/>
 
-                <TextBlock Text="Forge reads its app and tweak catalogs from JSON files - edit them to add your own entries."
+                <TextBlock Text="Apps reload from apps.json. Tweak commands are built into Forge."
                            FontSize="12.5"
                            Foreground="#9A9088"
                            Margin="0,6,0,14"/>
@@ -91,7 +91,7 @@
                             Style="{StaticResource ForgeButtonStyle}"
                             Click="OpenConfig_Click"/>
 
-                    <Button Content="Reload Catalogs"
+                    <Button Content="Catalog Help"
                             Style="{StaticResource ForgeButtonStyle}"
                             Margin="10,0,0,0"
                             Click="ReloadCatalogs_Click"/>

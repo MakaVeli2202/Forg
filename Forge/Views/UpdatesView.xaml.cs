@@ -1,3 +1,4 @@
+using Forge.Services.PackageManager;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,8 +8,9 @@ namespace Forge.Views;
 
 public partial class UpdatesView : UserControl
 {
-    private readonly List<(string Id, string Name)> _pending = new();
+    private readonly List<(string Id, string Name, string Source)> _pending = new();
     private bool _busy;
+    internal bool IsOperationActive => _busy;
 
     public UpdatesView()
     {
@@ -27,15 +29,28 @@ public partial class UpdatesView : UserControl
 
         _pending.Clear();
 
-        string output = await RunWingetLiveAsync(
-            "upgrade --include-unknown --accept-source-agreements");
-
-        EndActivity();
-        ParseOutdated(output);
+        OutdatedList.Items.Clear();
+        OutdatedList.Visibility = Visibility.Collapsed;
+        try
+        {
+            ParseOutdated(await WingetPackageManager.QueryAsync(true));
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Scan failed ({ex.GetType().Name}). Check WinGet and its sources.", 0xF87171);
+            return;
+        }
+        finally
+        {
+            EndActivity();
+            OpProgress.Visibility = Visibility.Collapsed;
+            BtnCheckUpdates.IsEnabled = true;
+            _busy = false;
+        }
 
         if (_pending.Count == 0)
         {
-            SetStatus("Everything is up to date. Nothing to forge today.", 0x22C55E);
+            SetStatus("No recognized updates. Verify in WinGet if the list looks incomplete.", 0x22C55E);
         }
         else
         {
@@ -50,14 +65,14 @@ public partial class UpdatesView : UserControl
             BtnUpdateAll.IsEnabled = true;
         }
 
-        OpProgress.Visibility = Visibility.Collapsed;
-        BtnCheckUpdates.IsEnabled = true;
-        _busy = false;
     }
 
     private async void UpdateAll_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _pending.Count == 0) return;
+        if (MessageBox.Show($"Upgrade all {_pending.Count} listed apps and accept WinGet agreements?",
+            "Review updates", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            != MessageBoxResult.Yes) return;
         _busy = true;
         BtnCheckUpdates.IsEnabled = false;
         BtnUpdateAll.IsEnabled = false;
@@ -71,15 +86,24 @@ public partial class UpdatesView : UserControl
 
         for (int i = 0; i < total; i++)
         {
-            var (id, name) = _pending[i];
+            var (id, name, source) = _pending[i];
             int pct = (int)(i * 100.0 / total);
 
             SetStatus($"Upgrading {name} ({i + 1} of {total})...", 0x9A9088);
             ShowProgress(pct);
 
-            bool success = await UpgradeSingleAsync(id, name);
+            bool success = await UpgradeSingleAsync(id, name, source);
 
             if (success) ok++; else failed++;
+            if (_pending.Count == 0)
+            {
+                EndActivity();
+                OpProgress.Visibility = Visibility.Collapsed;
+                SetStatus("Queue stopped after timeout. Check WinGet before retrying.", 0xF87171);
+                BtnCheckUpdates.IsEnabled = true;
+                _busy = false;
+                return;
+            }
         }
 
         ShowProgress(100);
@@ -110,12 +134,13 @@ public partial class UpdatesView : UserControl
         }
         catch
         {
+            SetStatus("Could not open Windows Update.", 0xF87171);
         }
     }
 
     private static readonly System.Text.RegularExpressions.Regex TableRowPattern =
         new(
-            @"^(?<name>.+?)\s+(?<id>[A-Za-z0-9][A-Za-z0-9._\-]*)\s+" +
+            @"^(?<name>.+?)\s+(?<id>[A-Za-z0-9][A-Za-z0-9._+\-]*)\s+" +
             @"\S+\s+\S+\s+(?<source>winget|msstore)$",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
@@ -152,81 +177,32 @@ public partial class UpdatesView : UserControl
                 continue;
             }
 
-            _pending.Add((id, name));
+            _pending.Add((id, name, match.Groups["source"].Value.ToLowerInvariant()));
             LogLine($"Found update: {name} ({id})");
         }
     }
 
-    private async Task<bool> UpgradeSingleAsync(string id, string name)
+    private async Task<bool> UpgradeSingleAsync(string id, string name, string source)
     {
         try
         {
             LogLine($"Starting upgrade: {name}...");
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = "winget",
-                Arguments =
-                    $"upgrade --id \"{id}\" --exact --silent --include-unknown " +
-                    "--accept-package-agreements --accept-source-agreements",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-
-            using var process = Process.Start(psi)!;
-
-            process.OutputDataReceived += (_, args) =>
-            {
-                if (!string.IsNullOrWhiteSpace(args.Data))
-                {
-                    Dispatcher.BeginInvoke(() => LogLine("  " + args.Data.Trim()));
-                }
-            };
-            process.ErrorDataReceived += (_, args) =>
-            {
-                if (!string.IsNullOrWhiteSpace(args.Data))
-                {
-                    Dispatcher.BeginInvoke(() => LogLine("  ! " + args.Data.Trim()));
-                }
-            };
-
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-
-            await process.WaitForExitAsync();
-
-            bool ok = process.ExitCode == 0;
-            LogLine(ok
-                ? $"Finished: {name}"
-                : $"Failed (exit {process.ExitCode}): {name}");
-            return ok;
+            await new WingetPackageManager().UpgradeAsync(id, source);
+            LogLine($"Finished: {name}");
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            _pending.Clear();
+            LogLine("Upgrade timed out. Check status before continuing.");
+            return false;
         }
         catch (Exception ex)
         {
-            LogLine($"Error upgrading {name}: {ex.Message}");
+            LogLine($"Error upgrading {name}: {ex.GetType().Name}");
             return false;
         }
-    }
-
-    private static async Task<string> RunWingetLiveAsync(string arguments)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = "winget",
-            Arguments = arguments,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-
-        using var process = Process.Start(psi)!;
-
-        string output = await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return output;
     }
 
     private void BeginActivity()

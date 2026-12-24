@@ -1,68 +1,32 @@
 # Forge
 
-**Build Windows Your Way**
+Windows desktop toolkit for reviewing apps, tweaks, devices and system information. The WPF application runs with the current user's permissions. Some actions need administrator rights. Review the [verification checklist](VERIFICATION.md) before use.
 
-A powerful Windows PC setup and optimization toolkit. Install apps, apply system tweaks, manage drivers, and customize Windows — all in one place.
+## Build and check
 
-## Quick Install
-
-Run this in PowerShell (as Administrator):
+Use Windows x64, the .NET SDK specified in global.json and App Installer for WinGet. From a reviewed checkout, run these commands in PowerShell.
 
 ```powershell
-irm https://raw.githubusercontent.com/MakaVeli2202/Forg/main/install.ps1 -OutFile "$env:TEMP\forge_install.ps1"; & "$env:TEMP\forge_install.ps1"
+dotnet run --project tests -c Release
+./tests/Preview.ps1
+dotnet publish Forge/Forge.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:RestoreLockedMode=true -warnaserror -o publish
+./publish/Forge.exe
 ```
 
-This will clone, build, and install Forge to `%LOCALAPPDATA%\Forge`.
+On Linux add `-p:EnableWindowsTargeting=true` to publish. The executable requires Windows. Keep Config beside Forge.exe.
 
-## Uninstall
+## Optional per-user installation
 
-To completely remove Forge and all its files:
+Close Forge. Preview with `./install.ps1 -WhatIf`, then run `./install.ps1` and review the prompt. The installer builds this checkout and retains the previous directory alongside the new installation. Launch from the Start menu.
 
-```powershell
-irm https://raw.githubusercontent.com/MakaVeli2202/Forg/main/uninstall.ps1 -OutFile "$env:TEMP\forge_uninstall.ps1"; & "$env:TEMP\forge_uninstall.ps1"
-```
+Preview removal with `./uninstall.ps1 -WhatIf`. Running `./uninstall.ps1` moves the folder aside and removes matching startup and shortcut entries. Backups remain on disk. To roll back, close Forge, move the current installation aside and restore the saved directory to `%LOCALAPPDATA%\Forge`. Restore any desired shortcut and startup settings separately. Restoring Forge does not undo Windows changes.
 
-This removes the install directory, Start Menu shortcut, build cache, and all temp files.
+## Scope
 
-## Features
-
-- **Bulk App Install** — Install, update, and remove applications in one click
-- **Privacy & Performance** — Debloat Windows, disable telemetry, boost speed
-- **System Tweaks** — 50+ tweaks organized by category with one-click apply/undo
-- **Driver Management** — Scan and fix drivers with Device Manager integration
-- **Windows Updates** — Manage system updates from one place
-- **Custom Windows ISO** — Create your perfect Windows installation media
-- **Ultimate Performance** — Enable the hidden power plan for maximum gaming performance
-
-## Recommended Gaming Tweaks
-
-For the best gaming experience, apply these tweaks in the Tweaks section:
-
-| Tweak | Why |
-|-------|-----|
-| Game Mode | Prioritizes system resources for games |
-| Ultimate Performance Profile | Unlocks maximum CPU/GPU power |
-| Hibernation - Disable | Frees RAM and disk space |
-| Background Apps - Disable | Stops Store apps from consuming resources |
-| Delivery Optimization - Disable | Stops Windows from using your upload bandwidth |
-| Services - Set to Manual | Reduces background svchost processes |
-| Visual Effects - Best Performance | Snappier UI, less GPU overhead |
-
-## Requirements
-
-- Windows 10/11
-- Administrator privileges
-- PowerShell 5.1+
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [Git](https://git-scm.com/download/win)
-
-## Building from Source
-
-```bash
-git clone https://github.com/MakaVeli2202/Forg.git
-cd Forg
-dotnet build
-```
+- Apps and Updates use WinGet with exact IDs. Review the package list and license terms first. Steam and GitHub-only entries require manual action. Choose defaults in Windows Settings.
+- Tweaks include system-wide changes. Back up first. Undo can apply catalog defaults and cannot recover every prior value. A cancelled operation can leave partial changes.
+- Drivers lists present devices. Review updates in Windows Settings. Removing a device can interrupt hardware access.
+- Verify ISO compares a file with a publisher-provided SHA-256 digest. It cannot create installation media or establish publisher identity.
 
 ## License
 

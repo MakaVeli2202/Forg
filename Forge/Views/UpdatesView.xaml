@@ -58,7 +58,7 @@
                                FontWeight="Bold"
                                Foreground="#6E6460"/>
 
-                    <TextBlock Text="Scan every installed program for a newer version."
+                    <TextBlock Text="Check for updates recognized by WinGet."
                                FontSize="12"
                                Foreground="#9A9088"
                                Margin="0,6,0,14"

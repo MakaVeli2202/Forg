@@ -1,8 +1,5 @@
 ﻿using Forge.Models;
 using Forge.Services.PackageManager;
-using System.Diagnostics;
-using System.IO;
-using System.Net.Http;
 
 namespace Forge.Services;
 
@@ -14,13 +11,9 @@ public class InstallService
 
     public event EventHandler<string>? OutputLine;
 
-    public event EventHandler<string>? DefaultApplied;
-
-    public event EventHandler<string>? PreInstallMessage;
-
-    public InstallService()
+    public InstallService(IPackageManager? manager = null)
     {
-        _packageManager = new WingetPackageManager();
+        _packageManager = manager ?? new WingetPackageManager();
 
         if (_packageManager is WingetPackageManager winget)
         {
@@ -32,6 +25,7 @@ public class InstallService
     public async Task InstallAppsAsync(
         IEnumerable<AppItem> apps)
     {
+        StopRequested = false;
         var appList = apps.ToList();
 
         int total = appList.Count;
@@ -39,6 +33,7 @@ public class InstallService
 
         foreach (var app in appList)
         {
+            if (StopRequested) break;
             current++;
 
             try
@@ -52,103 +47,38 @@ public class InstallService
                         total,
                         app.Name));
 
-                if (!string.IsNullOrWhiteSpace(app.PreInstallMessage))
+                if (RequiresManualInstall(app))
                 {
-                    PreInstallMessage?.Invoke(this, app.PreInstallMessage);
+                    ManualInstall(app);
+                    continue;
                 }
 
                 if (!string.IsNullOrWhiteSpace(app.DependsOn))
                 {
                     await InstallDependencyIfNeeded(app);
-                }
-
-                if (!string.IsNullOrWhiteSpace(app.InstallUrl))
-                {
-                    OpenExternalInstaller(app);
-
-                    bool isProtocolUrl = app.InstallUrl.Contains("://") &&
-                        !app.InstallUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase);
-
-                    if (isProtocolUrl)
+                    if (StopRequested)
                     {
-                        app.Status = AppStatus.Installed;
-                        app.IsInstalled = true;
-
-                        string defaultResult = DefaultAppService.ApplyDefaults(app.PostInstallAction);
-
-                        if (!string.IsNullOrEmpty(defaultResult))
-                        {
-                            DefaultApplied?.Invoke(this, $"{app.Name}: {defaultResult}");
-                        }
-                    }
-                    else
-                    {
-                        OutputLine?.Invoke(this,
-                            $"Opening download page for {app.Name}. Install it manually from the website.");
                         app.Status = AppStatus.Available;
+                        break;
                     }
-
-                    continue;
-                }
-
-                if (!string.IsNullOrWhiteSpace(app.DirectUrl))
-                {
-                    OutputLine?.Invoke(this,
-                        $"Downloading and installing {app.Name}...");
-
-                    await DownloadAndRunAsync(app.DirectUrl);
-
-                    app.Status = AppStatus.Installed;
-                    app.IsInstalled = true;
-
-                    string directDefaultResult = DefaultAppService.ApplyDefaults(app.PostInstallAction);
-
-                    if (!string.IsNullOrEmpty(directDefaultResult))
-                    {
-                        DefaultApplied?.Invoke(this, $"{app.Name}: {directDefaultResult}");
-                    }
-
-                    continue;
-                }
-
-                string? bundledInstaller = FindBundledInstaller(app);
-
-                if (bundledInstaller is not null)
-                {
-                    OutputLine?.Invoke(this,
-                        $"Using bundled installer for {app.Name}...");
-
-                    await RunBundledInstallerAsync(bundledInstaller);
-
-                    app.Status = AppStatus.Installed;
-                    app.IsInstalled = true;
-
-                    string bundledDefaultResult = DefaultAppService.ApplyDefaults(app.PostInstallAction);
-
-                    if (!string.IsNullOrEmpty(bundledDefaultResult))
-                    {
-                        DefaultApplied?.Invoke(this, $"{app.Name}: {bundledDefaultResult}");
-                    }
-
-                    continue;
                 }
 
                 await _packageManager.InstallAsync(
-                    app.IsGitHubSource ? app.GitHubRepo! : app.WingetId,
+                    app.WingetId,
                     app.Source);
 
                 app.Status = AppStatus.Installed;
                 app.IsInstalled = true;
 
-                string installDefaultResult = DefaultAppService.ApplyDefaults(app.PostInstallAction);
-
-                if (!string.IsNullOrEmpty(installDefaultResult))
-                {
-                    DefaultApplied?.Invoke(this, $"{app.Name}: {installDefaultResult}");
-                }
+                if (!string.IsNullOrWhiteSpace(app.PostInstallAction))
+                    OutputLine?.Invoke(this, "Choose default apps in Windows Settings.");
             }
-            catch
+            catch (Exception ex)
             {
+                if (ex is TimeoutException) StopRequested = true;
+                OutputLine?.Invoke(this, ex is TimeoutException
+                    ? $"{app.Name} timed out. Check its state before retrying."
+                    : $"{app.Name} failed ({ex.GetType().Name}).");
                 app.Status = AppStatus.Failed;
             }
         }
@@ -189,6 +119,7 @@ public class InstallService
     public async Task UpgradeAppsAsync(
         IEnumerable<AppItem> apps)
     {
+        StopRequested = false;
         var appList = apps.ToList();
 
         int total = appList.Count;
@@ -196,6 +127,7 @@ public class InstallService
 
         foreach (var app in appList)
         {
+            if (StopRequested) break;
             current++;
 
             try
@@ -209,21 +141,24 @@ public class InstallService
                         total,
                         app.Name));
 
-                if (!string.IsNullOrWhiteSpace(app.InstallUrl))
+                if (RequiresManualInstall(app))
                 {
-                    OpenExternalInstaller(app);
-                    app.Status = AppStatus.Installed;
+                    ManualInstall(app);
                     continue;
                 }
 
                 await _packageManager.UpgradeAsync(
-                    app.IsGitHubSource ? app.GitHubRepo! : app.WingetId,
+                    app.WingetId,
                     app.Source);
 
                 app.Status = AppStatus.Installed;
             }
-            catch
+            catch (Exception ex)
             {
+                if (ex is TimeoutException) StopRequested = true;
+                OutputLine?.Invoke(this, ex is TimeoutException
+                    ? $"{app.Name} timed out. Check its state before retrying."
+                    : $"{app.Name} failed ({ex.GetType().Name}).");
                 app.Status = AppStatus.Failed;
             }
         }
@@ -232,6 +167,7 @@ public class InstallService
     public async Task UninstallAppsAsync(
         IEnumerable<AppItem> apps)
     {
+        StopRequested = false;
         var appList = apps.ToList();
 
         int total = appList.Count;
@@ -239,6 +175,7 @@ public class InstallService
 
         foreach (var app in appList)
         {
+            if (StopRequested) break;
             current++;
 
             try
@@ -252,16 +189,14 @@ public class InstallService
                         total,
                         app.Name));
 
-                if (!string.IsNullOrWhiteSpace(app.InstallUrl))
+                if (RequiresManualInstall(app))
                 {
-                    OutputLine?.Invoke(this,
-                        $"Uninstall of {app.Name} must be done inside its store client (e.g. Steam).");
-                    app.IsSelected = false;
+                    ManualInstall(app);
                     continue;
                 }
 
                 await _packageManager.UninstallAsync(
-                    app.IsGitHubSource ? app.Name : app.WingetId,
+                    app.WingetId,
                     app.Source);
 
                 app.IsInstalled = false;
@@ -269,157 +204,28 @@ public class InstallService
 
                 app.Status = AppStatus.Available;
             }
-            catch
+            catch (Exception ex)
             {
+                if (ex is TimeoutException) StopRequested = true;
+                OutputLine?.Invoke(this, ex is TimeoutException
+                    ? $"{app.Name} timed out. Check its state before retrying."
+                    : $"{app.Name} failed ({ex.GetType().Name}).");
                 app.Status = AppStatus.Failed;
             }
         }
     }
 
-    public void Cancel()
+    // Stop at a package boundary. Killing an installer mid-write can leave partial changes.
+    public bool StopRequested { get; private set; }
+    public void Cancel() => StopRequested = true;
+
+    private static bool RequiresManualInstall(AppItem app) =>
+        app.IsGitHubSource || !string.IsNullOrWhiteSpace(app.InstallUrl);
+
+    private void ManualInstall(AppItem app)
     {
-        if (_packageManager is WingetPackageManager winget)
-        {
-            winget.Cancel();
-        }
-    }
-
-    private static readonly Dictionary<string, string> BundledInstallers = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["NVIDIA App"] = "NVIDIA_app_v11.0.8.299.exe"
-    };
-
-    private static string? FindBundledInstaller(AppItem app)
-    {
-        if (!BundledInstallers.TryGetValue(app.Name, out string? fileName))
-        {
-            return null;
-        }
-
-        string appDir = AppDomain.CurrentDomain.BaseDirectory;
-
-        string[] searchPaths =
-        [
-            Path.Combine(appDir, "Resources", "Installers", fileName),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", fileName)
-        ];
-
-        foreach (string path in searchPaths)
-        {
-            if (File.Exists(path))
-            {
-                return path;
-            }
-        }
-
-        return null;
-    }
-
-    private static async Task RunBundledInstallerAsync(string installerPath)
-    {
-        bool isMsi = installerPath.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
-
-        using var process = new Process();
-
-        process.StartInfo = isMsi
-            ? new ProcessStartInfo
-            {
-                FileName = "msiexec.exe",
-                Arguments = $"/i \"{installerPath}\" /qn /norestart",
-                UseShellExecute = false
-            }
-            : new ProcessStartInfo
-            {
-                FileName = installerPath,
-                Arguments = "/silent /install",
-                UseShellExecute = false
-            };
-
-        process.Start();
-        await process.WaitForExitAsync();
-
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"Bundled installer '{Path.GetFileName(installerPath)}' exited with code {process.ExitCode}.");
-        }
-    }
-
-    private static void OpenExternalInstaller(AppItem app)
-    {
-        using var process = new Process();
-
-        process.StartInfo = new ProcessStartInfo
-        {
-            FileName = app.InstallUrl!,
-            UseShellExecute = true
-        };
-
-        process.Start();
-    }
-
-    private static readonly HttpClient Http = CreateHttpClient();
-
-    private static async Task DownloadAndRunAsync(string url)
-    {
-        string tempDir = Path.Combine(Path.GetTempPath(), "Forge", "Installers");
-
-        Directory.CreateDirectory(tempDir);
-
-        string fileName = url.Split('?')[0].Split('/').Last();
-
-        string localPath = Path.Combine(tempDir, fileName);
-
-        using (var download = await Http.GetAsync(
-            url,
-            HttpCompletionOption.ResponseHeadersRead))
-        {
-            download.EnsureSuccessStatusCode();
-
-            using var sourceStream = await download.Content.ReadAsStreamAsync();
-            using var fileStream = File.Create(localPath);
-
-            await sourceStream.CopyToAsync(fileStream);
-        }
-
-        bool isMsi = fileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
-
-        using var process = new Process();
-
-        process.StartInfo = isMsi
-            ? new ProcessStartInfo
-            {
-                FileName = "msiexec.exe",
-                Arguments = $"/i \"{localPath}\" /qn /norestart",
-                UseShellExecute = false
-            }
-            : new ProcessStartInfo
-            {
-                FileName = localPath,
-                Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /SP-",
-                UseShellExecute = false
-            };
-
-        process.Start();
-
-        await process.WaitForExitAsync();
-
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                $"Installer '{fileName}' exited with code {process.ExitCode}.");
-        }
-    }
-
-    private static HttpClient CreateHttpClient()
-    {
-        var client = new HttpClient();
-
-        client.Timeout = TimeSpan.FromMinutes(20);
-
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("Forge-App-Manager");
-
-        return client;
+        app.Status = AppStatus.Failed;
+        OutputLine?.Invoke(this, $"{app.Name} requires manual action via Steam or the publisher's release page.");
     }
 }
 

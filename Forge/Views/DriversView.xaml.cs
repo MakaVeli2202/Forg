@@ -20,6 +20,7 @@ public partial class DriversView : UserControl
 
     private readonly List<DeviceInfo> _devices = new();
     private bool _scanning;
+    internal bool IsOperationActive => _scanning;
 
     public DriversView()
     {
@@ -45,10 +46,13 @@ public partial class DriversView : UserControl
         DeviceList.Items.Clear();
 
         _devices.Clear();
+        ChipTotal.Text = ChipProblem.Text = ChipOk.Text = "-";
+        OemPanel.Visibility = Visibility.Collapsed;
 
         try
         {
-            string json = await Task.Run(() => QueryDevices());
+            string json = await RunPowerShellAsync(
+                "Get-CimInstance Win32_PnPEntity | Select-Object Name,PNPDeviceID,PNPClass,ConfigManagerErrorCode,Present | ConvertTo-Json -Compress");
 
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
@@ -98,6 +102,7 @@ public partial class DriversView : UserControl
                 _devices.Add(new DeviceInfo(name, pnp, cls, code, present));
             }
 
+            if (_devices.Count == 0) throw new InvalidDataException("No present devices returned.");
             RenderList();
             DetectOemTools();
         }
@@ -105,73 +110,6 @@ public partial class DriversView : UserControl
         {
             StatusText.Text = $"Scan failed: {ex.Message}";
             StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71));
-        }
-    }
-
-    private async void FixAll_Click(object sender, RoutedEventArgs e)
-    {
-        if (_scanning) return;
-        _scanning = true;
-        BtnFixAll.IsEnabled = false;
-        BtnScan.IsEnabled = false;
-
-        try
-        {
-            LogRow("Starting one-click driver fix...");
-
-            SetMsg("Step 1 of 4 - Creating a restore point...", 0x9A9088);
-            await CreateRestorePointCoreAsync();
-            LogRow("Restore point ready.");
-
-            SetMsg("Step 2 of 4 - Scanning all devices...", 0x9A9088);
-            await ScanCoreAsync();
-
-            int problems = _devices.Count(d => d.ErrorCode != 0);
-
-            if (problems == 0)
-            {
-                SetMsg("All drivers are healthy - nothing to fix.", 0x22C55E);
-                LogRow("No problem devices found.");
-                return;
-            }
-
-            foreach (var d in _devices.Where(d => d.ErrorCode != 0))
-            {
-                LogRow($"Problem: {d.Name} - {DescribeCode(d.ErrorCode)}");
-            }
-
-            SetMsg($"Step 3 of 4 - Asking Windows Update for driver fixes ({problems} device(s))...", 0x9A9088);
-            LogRow("Searching Windows Update for WHQL driver updates - this can take a few minutes.");
-
-            var outcome = await RunWindowsUpdateDriverFixAsync();
-
-            SetMsg("Step 4 of 4 - Re-scanning devices to verify...", 0x9A9088);
-            await ScanCoreAsync();
-
-            int remaining = _devices.Count(d => d.ErrorCode != 0);
-
-            if (outcome.Installed > 0 && remaining == 0)
-            {
-                SetMsg($"Fixed! Installed {outcome.Installed} driver update(s). All devices now healthy.", 0x22C55E);
-            }
-            else if (outcome.Installed > 0)
-            {
-                SetMsg($"Installed {outcome.Installed} driver update(s). {remaining} device(s) still need manual attention (no WU driver available).", 0xFFB155);
-            }
-            else if (outcome.Searched)
-            {
-                SetMsg($"{remaining} device(s) need attention, but Windows Update has no driver for them. Try the manufacturer tools below.", 0xFFB155);
-            }
-            else
-            {
-                SetMsg("Could not reach Windows Update. Check your internet connection and try again.", 0xF87171);
-            }
-        }
-        finally
-        {
-            BtnFixAll.IsEnabled = true;
-            BtnScan.IsEnabled = true;
-            _scanning = false;
         }
     }
 
@@ -200,160 +138,16 @@ public partial class DriversView : UserControl
         }
     }
 
-    private async Task<(bool Searched, int Installed)> RunWindowsUpdateDriverFixAsync()
-    {
-        string scriptDir = Path.Combine(Path.GetTempPath(), "Forge");
-        Directory.CreateDirectory(scriptDir);
-
-        string scriptPath = Path.Combine(scriptDir, "FixDrivers.ps1");
-
-        const string script = """
-$ErrorActionPreference = 'Stop'
-try {
-    $session = New-Object -ComObject Microsoft.Update.Session
-    $searcher = $session.CreateUpdateSearcher()
-    Write-Output "PHASE:SEARCHING"
-    $result = $searcher.Search("IsInstalled=0 and Type='Driver'")
-    if ($result.Updates.Count -eq 0) { Write-Output "COUNT:0"; exit 0 }
-    Write-Output "COUNT:$($result.Updates.Count)"
-
-    $coll = New-Object -ComObject Microsoft.Update.UpdateColl
-    foreach ($u in $result.Updates) {
-        if (-not $u.EulaAccepted) { [void]$u.AcceptEula() }
-        [void]$coll.Add($u)
-        Write-Output "FOUND:$($u.Title)"
-    }
-
-    Write-Output "PHASE:DOWNLOADING"
-    $downloader = $session.CreateUpdateDownloader()
-    $downloader.Updates = $coll
-    [void]$downloader.Download()
-
-    Write-Output "PHASE:INSTALLING"
-    $installer = $session.CreateUpdateInstaller()
-    $installer.Updates = $coll
-    $ires = $installer.Install()
-    Write-Output "RESULT:$($ires.ResultCode)"
-    exit 0
-} catch {
-    Write-Output "ERROR:$($_.Exception.Message)"
-    exit 1
-}
-""";
-
-        await File.WriteAllTextAsync(scriptPath, script);
-
-        var psi = new ProcessStartInfo
+    private static Task<string> RunPowerShellAsync(string command) =>
+        Forge.Services.ProcessRunner.ExecuteAsync(new ProcessStartInfo
         {
-            FileName = "powershell.exe",
-            Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\"",
+            FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; " + command },
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
-        };
-
-        int found = 0;
-        bool searched = false;
-
-        var tcs = new TaskCompletionSource<int>();
-
-        using var process = Process.Start(psi)!;
-
-        process.OutputDataReceived += (_, args) =>
-        {
-            if (string.IsNullOrWhiteSpace(args.Data)) return;
-            string line = args.Data.Trim();
-
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (line.StartsWith("FOUND:", StringComparison.Ordinal))
-                {
-                    found++;
-                    LogRow($"Driver fix available: {line[6..]}");
-                }
-                else if (line.StartsWith("PHASE:", StringComparison.Ordinal))
-                {
-                    string phase = line[6..];
-                    SetMsg($"Windows Update - {phase.ToLowerInvariant()} drivers...", phase == "SEARCHING" ? 0x9A9088u : 0xFFB155u);
-                    if (phase == "SEARCHING") searched = true;
-                }
-                else if (line.StartsWith("COUNT:", StringComparison.Ordinal))
-                {
-                    searched = true;
-                    LogRow($"Windows Update offers {line[6..]} driver update(s).");
-                }
-                else if (line.StartsWith("RESULT:", StringComparison.Ordinal))
-                {
-                    LogRow(line == "RESULT:2" || line == "RESULT:3"
-                        ? "Installation finished successfully."
-                        : $"Installation ended with result code {line[7..]}.");
-                }
-                else
-                {
-                    LogRow(line);
-                }
-            });
-        };
-
-        process.ErrorDataReceived += (_, args) =>
-        {
-            if (!string.IsNullOrWhiteSpace(args.Data))
-            {
-                Dispatcher.BeginInvoke(() => LogRow("! " + args.Data.Trim()));
-            }
-        };
-
-        process.Exited += (_, _) => tcs.TrySetResult(process.ExitCode);
-        process.EnableRaisingEvents = true;
-
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        await tcs.Task;
-
-        try { File.Delete(scriptPath); } catch { }
-
-        return (searched, found);
-    }
-
-    private async Task CreateRestorePointCoreAsync()
-    {
-        await Task.Run(() =>
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments =
-                    "-NoProfile -ExecutionPolicy Bypass -Command " +
-                    "\"Checkpoint-Computer -Description 'Forge Driver Work' -RestorePointType MODIFY_SETTINGS\"",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var p = Process.Start(psi)!;
-            p.WaitForExit(120000);
-        });
-    }
-
-    private static string QueryDevices()
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = "powershell.exe",
-            Arguments =
-                "-NoProfile -ExecutionPolicy Bypass -Command " +
-                "\"Get-CimInstance -ClassName Win32_PnPEntity | Select-Object Name,PNPDeviceID,PNPClass,ConfigManagerErrorCode,Present | ConvertTo-Json -Compress -Depth 2\"",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-
-        using var process = Process.Start(psi)!;
-        string output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit(30000);
-        return output;
-    }
+        }, TimeSpan.FromMinutes(3));
 
     private void RenderList()
     {
@@ -362,13 +156,7 @@ try {
         string filter = (FilterBox.SelectedItem as ComboBoxItem)?.Content as string ?? "All devices";
 
         var shown = _devices
-            .Where(d => filter == "All devices" || d.ErrorCode == 0)
-            .Where(d =>
-            {
-                if (filter == "All devices") return true;
-                if (filter == "Needs attention only") return d.ErrorCode != 0;
-                return Classify(d.Class) == filter;
-            })
+            .Where(d => DriverFilter.Matches(filter, Classify(d.Class), d.ErrorCode))
             .OrderByDescending(d => d.ErrorCode != 0)
             .ThenBy(d => Classify(d.Class))
             .ThenBy(d => d.Name)
@@ -574,23 +362,29 @@ try {
         }
         catch
         {
+            SetMsg("Could not open the Windows tool.", 0xF87171);
         }
     }
 
     private async void RestorePoint_Click(object sender, RoutedEventArgs e)
     {
+        if (_scanning || MessageBox.Show("Create a Windows restore point?", "Forge",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _scanning = true;
         try
         {
             StatusText.Text = "Creating restore point...";
-            await CreateRestorePointCoreAsync();
-            StatusText.Text = "Restore point created (or already created within the last 24h).";
+            await RunPowerShellAsync(
+                "Checkpoint-Computer -Description 'Forge Driver Work' -RestorePointType MODIFY_SETTINGS -WarningAction Stop");
+            StatusText.Text = "Restore point created.";
             StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Restore point failed: {ex.Message}";
+            StatusText.Text = $"Restore point unconfirmed. Check System Protection and administrator access. {ex.Message}";
             StatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71));
         }
+        finally { _scanning = false; }
     }
 
     private void DeviceManager_Click(object sender, RoutedEventArgs e)
@@ -599,30 +393,33 @@ try {
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = "devmgmt.msc",
+                FileName = Path.Combine(Environment.SystemDirectory, "devmgmt.msc"),
                 UseShellExecute = true
             });
         }
         catch
         {
+            SetMsg("Could not open the Windows tool.", 0xF87171);
         }
     }
 
     private async Task UninstallDeviceAsync(DeviceInfo device)
     {
+        if (_scanning || string.IsNullOrWhiteSpace(device.PnpId)) return;
         var confirm = MessageBox.Show(
             $"Remove the driver for:\n\n{device.Name}\n\n{device.PnpId}\n\n" +
-            "This will uninstall the device and delete its driver package from the system. " +
+            "This removes the device instance. The driver package may remain installed. " +
             "Windows may reinstall it automatically, or you can reinstall it manually afterwards.\n\n" +
             "Continue?",
             "Uninstall Driver",
             MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+            MessageBoxImage.Warning, MessageBoxResult.No);
 
         if (confirm != MessageBoxResult.Yes) return;
 
+        _scanning = true;
         SetMsg($"Removing driver: {device.Name}...", 0xFFB155);
-        LogRow($"Uninstalling: {device.Name} ({device.PnpId})");
+        LogRow($"Removing device: {device.Name}");
 
         try
         {
@@ -630,8 +427,8 @@ try {
             {
                 var psi = new ProcessStartInfo
                 {
-                    FileName = "pnputil.exe",
-                    Arguments = $"/remove-device \"{device.PnpId}\"",
+                    FileName = Path.Combine(Environment.SystemDirectory, "pnputil.exe"),
+                    ArgumentList = { "/remove-device", device.PnpId },
                     UseShellExecute = true,
                     Verb = "runas",
                     CreateNoWindow = true
@@ -641,7 +438,7 @@ try {
                 {
                     using var p = Process.Start(psi);
                     if (p == null) return false;
-                    p.WaitForExit(60000);
+                    if (!p.WaitForExit(60000)) throw new TimeoutException("Device removal still pending.");
                     return p.ExitCode == 0;
                 }
                 catch (System.ComponentModel.Win32Exception)
@@ -653,7 +450,7 @@ try {
             if (ok)
             {
                 SetMsg("Driver removed. Re-scanning devices...", 0x22C55E);
-                LogRow("Device removed successfully.");
+                await ScanCoreAsync();
             }
             else
             {
@@ -667,7 +464,7 @@ try {
             LogRow("! " + ex.Message);
         }
 
-        await ScanCoreAsync();
+        finally { _scanning = false; }
     }
 
     private void DetectOemTools()

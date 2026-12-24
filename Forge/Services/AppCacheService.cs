@@ -101,7 +101,7 @@ public static class AppCacheService
         }
     }
 
-    public static void Clear()
+    public static bool Clear()
     {
         _memoryCache = null;
 
@@ -114,8 +114,9 @@ public static class AppCacheService
         }
         catch
         {
-            // Delete failed silently
+            return false;
         }
+        return true;
     }
 
     private class CachedData

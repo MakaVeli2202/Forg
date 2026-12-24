@@ -7,8 +7,8 @@
         Title="Forge"
         Width="1700"
         Height="1000"
-        MinWidth="1400"
-        MinHeight="900"
+        MinWidth="960" UseLayoutRounding="True"
+        MinHeight="600"
         WindowStartupLocation="CenterScreen"
         Background="Transparent"
         WindowStyle="None"
@@ -192,21 +192,21 @@
                         Content="&#x2014;"
                         Style="{StaticResource TitleBarButtonStyle}"
                         FontSize="14"
-                        ToolTip="Minimize"
+                        AutomationProperties.Name="Minimize" ToolTip="Minimize"
                         Click="Minimize_Click"/>
 
                 <Button Grid.Column="3"
                         Content="&#x25A1;"
                         Style="{StaticResource TitleBarButtonStyle}"
                         FontSize="12"
-                        ToolTip="Maximize / Restore"
+                        AutomationProperties.Name="Maximize / Restore" ToolTip="Maximize / Restore"
                         Click="Maximize_Click"/>
 
                 <Button Grid.Column="4"
                         Content="&#x2715;"
                         Style="{StaticResource TitleBarButtonStyle}"
                         Foreground="#F43F5E"
-                        ToolTip="Close"
+                        AutomationProperties.Name="Close" ToolTip="Close"
                         Click="Close_Click"/>
 
             </Grid>
@@ -299,7 +299,7 @@
                                 Style="{StaticResource NavButtonStyle}"
                                 Tag="active"
                                 ToolTip="Home - Dashboard"
-                                Click="BtnHome_Click">
+                                AutomationProperties.Name="Home" Click="BtnHome_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconHomePath"
                                       Data="{StaticResource IconHome}"
@@ -319,7 +319,7 @@
                         <Button x:Name="BtnApps"
                                 Style="{StaticResource NavButtonStyle}"
                                 ToolTip="Apps - Install &amp; manage software"
-                                Click="BtnApps_Click">
+                                AutomationProperties.Name="Apps" Click="BtnApps_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconAppsPath"
                                       Data="{StaticResource IconApps}"
@@ -339,7 +339,7 @@
                         <Button x:Name="BtnTweaks"
                                 Style="{StaticResource NavButtonStyle}"
                                 ToolTip="Tweaks - Windows configuration"
-                                Click="BtnTweaks_Click">
+                                AutomationProperties.Name="Tweaks" Click="BtnTweaks_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconTweaksPath"
                                       Data="{StaticResource IconTweaks}"
@@ -359,7 +359,7 @@
                         <Button x:Name="BtnSystem"
                                 Style="{StaticResource NavButtonStyle}"
                                 ToolTip="System - System information"
-                                Click="BtnSystem_Click">
+                                AutomationProperties.Name="System" Click="BtnSystem_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconSystemPath"
                                       Data="{StaticResource IconSystem}"
@@ -379,7 +379,7 @@
                         <Button x:Name="BtnUpdates"
                                 Style="{StaticResource NavButtonStyle}"
                                 ToolTip="Updates - Windows Update"
-                                Click="BtnUpdates_Click">
+                                AutomationProperties.Name="Updates" Click="BtnUpdates_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconUpdatesPath"
                                       Data="{StaticResource IconUpdates}"
@@ -399,7 +399,7 @@
                         <Button x:Name="BtnDrivers"
                                 Style="{StaticResource NavButtonStyle}"
                                 ToolTip="Drivers - Driver management"
-                                Click="BtnDrivers_Click">
+                                AutomationProperties.Name="Drivers" Click="BtnDrivers_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconDriversPath"
                                       Data="{StaticResource IconDrivers}"
@@ -416,10 +416,30 @@
                             </StackPanel>
                         </Button>
 
+                        <Button x:Name="BtnIso"
+                                Style="{StaticResource NavButtonStyle}"
+                                ToolTip="Verify Windows ISO"
+                                AutomationProperties.Name="Verify ISO" Click="BtnIso_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <Path x:Name="IconIsoPath"
+                                      Data="{StaticResource IconDisc}"
+                                      Stroke="#9A9088"
+                                      StrokeThickness="1.5"
+                                      Width="18" Height="18"
+                                      Stretch="Uniform"
+                                      Margin="0,0,10,0"
+                                      StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TextIso" Text="Verify ISO" Foreground="#9A9088" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
                         <Button x:Name="BtnSettings"
                                 Style="{StaticResource NavButtonStyle}"
                                 ToolTip="Settings - Application settings"
-                                Click="BtnSettings_Click">
+                                AutomationProperties.Name="Settings" Click="BtnSettings_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconSettingsPath"
                                       Data="{StaticResource IconSettings}"

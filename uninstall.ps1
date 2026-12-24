@@ -1,61 +1,21 @@
-<#
-.SYNOPSIS
-    Forge - Uninstaller
-    Usage: irm https://raw.githubusercontent.com/MakaVeli2202/Forg/main/uninstall.ps1 -OutFile "$env:TEMP\forge_uninstall.ps1"; & "$env:TEMP\forge_uninstall.ps1"
-#>
-
-$installDir = Join-Path $env:LOCALAPPDATA "Forge"
-$startMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
-$shortcutPath = Join-Path $startMenuDir "Forge.lnk"
-$buildCache = Join-Path $env:TEMP "Forge_Build"
-$installCache = Join-Path $env:TEMP "Forge_Install"
-
-function Show-Status {
-    param([string]$Text, [string]$Color = "Gray")
-    Write-Host "  " -NoNewline
-    Write-Host $Text -ForegroundColor $Color
+[CmdletBinding(SupportsShouldProcess, ConfirmImpact='High')]
+param()
+$ErrorActionPreference = 'Stop'
+$target = Join-Path $env:LOCALAPPDATA 'Forge'
+$exe = Join-Path $target 'Forge.exe'
+$shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Forge.lnk'
+$backup = "$target.removed-$([guid]::NewGuid().ToString('N'))"
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Forge installation not found.' }
+if ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected installation link.' }
+if (Get-Process -Name Forge -ErrorAction SilentlyContinue) { throw 'Close Forge first.' }
+if (!$PSCmdlet.ShouldProcess($target, "Move Forge to $backup and remove its shortcut and startup entry")) { return }
+Move-Item -LiteralPath $target -Destination $backup
+Write-Host "Files retained at $backup. Move back to $target to restore."
+if (Test-Path -LiteralPath $shortcut) {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+    if ($link.TargetPath -eq $exe) { Remove-Item -LiteralPath $shortcut }
 }
-
-Write-Host ""
-Write-Host "  ==========================================" -ForegroundColor DarkRed
-Write-Host "  F O R G E" -ForegroundColor Red
-Write-Host "  UNINSTALLER" -ForegroundColor DarkGray
-Write-Host "  ==========================================" -ForegroundColor DarkRed
-Write-Host ""
-
-try {
-    $procs = Get-Process -Name "Forge" -ErrorAction SilentlyContinue
-    if ($procs) {
-        Show-Status "Stopping Forge..." "Yellow"
-        $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 2
-    }
-
-    if (Test-Path $installDir) {
-        Show-Status "Removing Forge..."
-        Remove-Item -Path $installDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    if (Test-Path $shortcutPath) {
-        Remove-Item -Path $shortcutPath -Force -ErrorAction SilentlyContinue
-    }
-
-    if (Test-Path $buildCache) {
-        Remove-Item -Path $buildCache -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    if (Test-Path $installCache) {
-        Remove-Item -Path $installCache -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    $tempFiles = Get-Item -Path (Join-Path $env:TEMP "Forge_*") -ErrorAction SilentlyContinue
-    foreach ($f in $tempFiles) {
-        Remove-Item -Path $f.FullName -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    Show-Status "Forge has been uninstalled." "Green"
-}
-catch {
-    Show-Status "Something went wrong: $($_.Exception.Message)" "Red"
-    Start-Sleep -Seconds 5
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if ((Get-ItemPropertyValue -LiteralPath $run -Name Forge -ErrorAction SilentlyContinue) -eq ('"' + $exe + '"')) {
+    Remove-ItemProperty -LiteralPath $run -Name Forge
 }

@@ -35,11 +35,6 @@ public partial class AppsView : UserControl
         Loaded += AppsView_Loaded;
         _installService.ProgressChanged += InstallService_ProgressChanged;
         _installService.OutputLine += InstallService_OutputLine;
-        _installService.DefaultApplied += InstallService_DefaultApplied;
-        _installService.PreInstallMessage += InstallService_PreInstallMessage;
-        SearchBox.TextChanged += SearchBox_TextChanged;
-        CategoriesList.SelectionChanged += CategoriesList_SelectionChanged;
-        SortComboBox.SelectionChanged += SortComboBox_SelectionChanged;
     }
 
     private void SpinnerTimer_Tick(object? sender, EventArgs e)
@@ -65,6 +60,11 @@ public partial class AppsView : UserControl
 
             _apps = AppService.LoadApps();
 
+            if (_apps.Count == 0)
+            {
+                LogError("No apps available. Check Config/apps.json and reopen Apps.");
+                return;
+            }
             LogInfo($"Loaded {_apps.Count} applications from the catalog.");
 
             foreach (var app in _apps)
@@ -75,10 +75,15 @@ public partial class AppsView : UserControl
                 }
             }
 
-            await _detectionService
-                .DetectInstalledAppsAsync(_apps);
-
-            LogInfo("Installed apps scan completed.");
+            try
+            {
+                await _detectionService.DetectInstalledAppsAsync(_apps);
+                LogInfo("Installed apps scan completed.");
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"Installed state unavailable ({ex.GetType().Name}). Check App Installer.");
+            }
 
             foreach (var app in _apps)
             {
@@ -249,6 +254,19 @@ public partial class AppsView : UserControl
         UpdateStatistics();
     }
 
+    internal bool IsOperationActive => _isBusy;
+
+    private async Task RefreshAfterBatchAsync(List<AppItem> selected, List<AppItem> failed)
+    {
+        try { await DetectInstalledAppsAsync(forceRefresh: true); }
+        catch (Exception ex) { LogWarning($"Rescan failed ({ex.GetType().Name}). Verify installed apps manually."); }
+        foreach (var app in selected)
+        {
+            if (failed.Contains(app)) app.Status = AppStatus.Failed;
+            else if (!_installService.StopRequested) app.IsSelected = false;
+        }
+    }
+
     private async void BtnDetectInstalled_Click(
         object sender,
         RoutedEventArgs e)
@@ -259,7 +277,10 @@ public partial class AppsView : UserControl
         try
         {
             await DetectInstalledAppsAsync(forceRefresh: true);
-            UpdateStatistics();
+        }
+        catch (Exception ex)
+        {
+            LogError($"Scan failed ({ex.GetType().Name}). Check WinGet.");
         }
         finally
         {
@@ -295,6 +316,11 @@ public partial class AppsView : UserControl
             selectedApps.Insert(0, chrome);
         }
 
+        if (MessageBox.Show(
+            $"Installing {selectedApps.Count} apps including dependencies. WinGet agreements will be accepted.\n\n{FormatAppList(selectedApps)}\n\nContinue?",
+            "Review changes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            != MessageBoxResult.Yes) return;
+
         try
         {
             _currentOperation = "Installing";
@@ -302,11 +328,6 @@ public partial class AppsView : UserControl
             LogInfo($"Install requested for {selectedApps.Count} app(s): {FormatAppList(selectedApps)}");
 
             SetBusy(true);
-
-            foreach (var app in selectedApps)
-            {
-                app.Status = AppStatus.Installing;
-            }
 
             UpdateStatus(
                 "Installing applications...",
@@ -319,7 +340,8 @@ public partial class AppsView : UserControl
                 .Where(a => a.Status == AppStatus.Failed)
                 .ToList();
 
-            if (failedApps.Any())
+            if (_installService.StopRequested) LogWarning("Queue stopped.");
+            else if (failedApps.Any())
             {
                 LogWarning($"Install completed with failures: {FormatAppList(failedApps)}");
             }
@@ -328,14 +350,11 @@ public partial class AppsView : UserControl
                 LogInfo($"Install completed for {FormatAppList(selectedApps)}");
             }
 
-            await DetectInstalledAppsAsync();
-            foreach (var app in selectedApps)
-            {
-                app.IsSelected = false;
-            }
+            await RefreshAfterBatchAsync(selectedApps, failedApps);
             UpdateStatistics();
             UpdateStatus(
-                "Installation completed.",
+                _installService.StopRequested ? "Queue stopped." :
+                failedApps.Count > 0 ? $"{failedApps.Count} app(s) need attention." : "Installation completed.",
                 100,
                 true);
             
@@ -354,6 +373,8 @@ public partial class AppsView : UserControl
         }
         finally
         {
+            StopSpinner();
+            InstallProgressBar.IsIndeterminate = false;
             SetBusy(false);
             _currentOperation = string.Empty;
         }
@@ -367,33 +388,17 @@ public partial class AppsView : UserControl
 
         _installService.Cancel();
 
-        foreach (var app in _apps.Where(a =>
-            a.Status == AppStatus.Installing))
-        {
-            app.Status = AppStatus.Cancelling;
-        }
-
-        UpdateStatus(
-            "Cancelling installation...",
-            0);
-
-        foreach (var app in _apps.Where(a =>
-            a.Status == AppStatus.Cancelling))
-        {
-            app.Status = AppStatus.Available;
-            app.IsSelected = false;
-        }
-
-        SetBusy(false);
-        UpdateStatistics();
+        UpdateStatus("Stopping after the current package...", 0);
     }
 
+    private int _statusVersion;
 
     private async void UpdateStatus(
         string text,
         double progress,
         bool autoReset = false)
     {
+        int version = ++_statusVersion;
         _statusBase = text;
         _spinnerIndex = 0;
         StatusText.Text = $"  -  {text}";
@@ -414,7 +419,7 @@ public partial class AppsView : UserControl
                 ? Visibility.Collapsed
                 : Visibility.Visible;
 
-        if (text.Equals("Ready", StringComparison.OrdinalIgnoreCase))
+        if (progress >= 100 || text.Equals("Ready", StringComparison.OrdinalIgnoreCase))
         {
             StopSpinner();
         }
@@ -426,6 +431,7 @@ public partial class AppsView : UserControl
         if (autoReset)
         {
             await Task.Delay(1500);
+            if (version != _statusVersion) return;
 
             StatusText.Text = "Status: Ready";
             InstallProgressBar.Value = 0;
@@ -466,6 +472,11 @@ public partial class AppsView : UserControl
             return;
         }
 
+        if (MessageBox.Show(
+            $"Upgrading {selectedApps.Count} apps including dependencies. WinGet agreements will be accepted.\n\n{FormatAppList(selectedApps)}\n\nContinue?",
+            "Review changes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            != MessageBoxResult.Yes) return;
+
         try
         {
             _currentOperation = "Upgrading";
@@ -473,11 +484,6 @@ public partial class AppsView : UserControl
             LogInfo($"Upgrade requested for {selectedApps.Count} app(s): {FormatAppList(selectedApps)}");
 
             SetBusy(true);
-
-            foreach (var app in selectedApps)
-            {
-                app.Status = AppStatus.Upgrading;
-            }
 
             UpdateStatus(
                 "Upgrading applications...",
@@ -490,7 +496,8 @@ public partial class AppsView : UserControl
                 .Where(a => a.Status == AppStatus.Failed)
                 .ToList();
 
-            if (failedApps.Any())
+            if (_installService.StopRequested) LogWarning("Queue stopped.");
+            else if (failedApps.Any())
             {
                 LogWarning($"Upgrade completed with failures: {FormatAppList(failedApps)}");
             }
@@ -499,14 +506,11 @@ public partial class AppsView : UserControl
                 LogInfo($"Upgrade completed for {FormatAppList(selectedApps)}");
             }
 
-            await DetectInstalledAppsAsync();
-            foreach (var app in selectedApps)
-            {
-                app.IsSelected = false;
-            }
+            await RefreshAfterBatchAsync(selectedApps, failedApps);
             UpdateStatistics();
             UpdateStatus(
-                "Upgrade completed.",
+                _installService.StopRequested ? "Queue stopped." :
+                failedApps.Count > 0 ? $"{failedApps.Count} app(s) need attention." : "Upgrade completed.",
                 100,
                 true);
             
@@ -525,6 +529,8 @@ public partial class AppsView : UserControl
         }
         finally
         {
+            StopSpinner();
+            InstallProgressBar.IsIndeterminate = false;
             SetBusy(false);
             _currentOperation = string.Empty;
         }
@@ -556,7 +562,7 @@ public partial class AppsView : UserControl
             $"The following applications will be removed:\n\n{appList}\n\nContinue?",
             "Confirm Uninstall",
             MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
+            MessageBoxImage.Warning, MessageBoxResult.No);
 
         if (result != MessageBoxResult.Yes)
         {
@@ -573,11 +579,6 @@ public partial class AppsView : UserControl
 
             SetBusy(true);
 
-            foreach (var app in selectedApps)
-            {
-                app.Status = AppStatus.Uninstalling;
-            }
-
             UpdateStatus(
                 "Uninstalling applications...",
                 0);
@@ -589,7 +590,8 @@ public partial class AppsView : UserControl
                 .Where(a => a.Status == AppStatus.Failed)
                 .ToList();
 
-            if (failedApps.Any())
+            if (_installService.StopRequested) LogWarning("Queue stopped.");
+            else if (failedApps.Any())
             {
                 LogWarning($"Uninstall completed with failures: {FormatAppList(failedApps)}");
             }
@@ -598,14 +600,11 @@ public partial class AppsView : UserControl
                 LogInfo($"Uninstall completed for {FormatAppList(selectedApps)}");
             }
 
-            await DetectInstalledAppsAsync();
-            foreach (var app in selectedApps)
-            {
-                app.IsSelected = false;
-            }
+            await RefreshAfterBatchAsync(selectedApps, failedApps);
             UpdateStatistics();
             UpdateStatus(
-                "Uninstall completed.",
+                _installService.StopRequested ? "Queue stopped." :
+                failedApps.Count > 0 ? $"{failedApps.Count} app(s) need attention." : "Uninstall completed.",
                 100,
                 true);
             
@@ -624,14 +623,22 @@ public partial class AppsView : UserControl
         }
         finally
         {
+            StopSpinner();
+            InstallProgressBar.IsIndeterminate = false;
             SetBusy(false);
             _currentOperation = string.Empty;
         }
     }
 
-    private void AppCard_MouseLeftButtonUp(
-        object sender,
-        MouseButtonEventArgs e)
+    private void AppCard_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (!e.IsRepeat && e.Key is Key.Space or Key.Enter) ToggleCard(sender, e);
+    }
+
+    private void AppCard_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) =>
+        ToggleCard(sender, e);
+
+    private void ToggleCard(object sender, RoutedEventArgs e)
     {
         if (_isBusy)
         {
@@ -689,26 +696,6 @@ public partial class AppsView : UserControl
             InstallProgressBar.IsIndeterminate = true;
 
             Log($"      {line}");
-        });
-    }
-
-    private void InstallService_DefaultApplied(
-        object? sender,
-        string message)
-    {
-        Dispatcher.Invoke(() =>
-        {
-            LogInfo($"DEFAULTS  {message}");
-        });
-    }
-
-    private void InstallService_PreInstallMessage(
-        object? sender,
-        string message)
-    {
-        Dispatcher.Invoke(() =>
-        {
-            LogWarning($"PRE-INSTALL: {message}");
         });
     }
 
@@ -820,7 +807,8 @@ public partial class AppsView : UserControl
     private static string FormatAppList(IEnumerable<AppItem> apps)
     {
         var names = apps
-            .Select(app => app.Name)
+            .Select(app => app.IsGitHubSource || !string.IsNullOrEmpty(app.InstallUrl)
+                ? $"{app.Name} (manual only)" : app.Name)
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .ToList();
 
@@ -845,8 +833,7 @@ public partial class AppsView : UserControl
 
         bool recommendedSelected =
             recommendedApps.Any() &&
-            recommendedApps.Any(a => a.IsSelected) &&
-            recommendedApps.Any(a => !a.IsSelected);
+            _apps.All(a => a.IsSelected == a.Recommended);
 
         BtnSelectAll.Background = CreateButtonBrush(
             allSelected ? "#FF7A00" : "#252526");

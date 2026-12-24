@@ -1,0 +1,20 @@
+<UserControl x:Class="Forge.Views.IsoView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24" MaxWidth="720" HorizontalAlignment="Left">
+            <TextBlock Text="Verify a Windows ISO" FontSize="24" FontWeight="SemiBold" Foreground="#FFF3E8"/>
+            <TextBlock Text="Use the SHA-256 value published for the exact edition and language. Forge reads the file without mounting or modifying it."
+                       TextWrapping="Wrap" Foreground="#C5BBB3" Margin="0,10,0,24"/>
+            <Label Content="_Expected SHA-256" Target="{Binding ElementName=Expected}" Foreground="#FFB155"/>
+            <TextBox x:Name="Expected" FontFamily="Consolas" Padding="10" AutomationProperties.Name="Expected SHA-256"/>
+            <StackPanel Orientation="Horizontal" Margin="0,18">
+                <Button x:Name="Choose" Content="Choose ISO and verify" Click="Verify_Click" Style="{StaticResource ForgeButtonStyle}"/>
+                <Button x:Name="Cancel" Content="Cancel" Margin="12,0,0,0" IsEnabled="False" Click="Cancel_Click" Style="{StaticResource ForgeButtonStyle}"/>
+            </StackPanel>
+            <ProgressBar x:Name="Progress" Height="5" Foreground="#FF7A00" AutomationProperties.Name="Verification progress"/>
+            <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="#FFF3E8" AutomationProperties.LiveSetting="Polite" Margin="0,16"/>
+            <TextBox x:Name="Actual" IsReadOnly="True" FontFamily="Consolas" AutomationProperties.Name="Calculated SHA-256" Padding="10"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

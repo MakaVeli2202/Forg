@@ -7,7 +7,8 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
     </UserControl.Resources>
 
-    <Grid Margin="24,20,24,20">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+    <Grid MinWidth="1000" Margin="24,20,24,20">
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -22,7 +23,7 @@
                 BorderBrush="#2A2A2A"
                 BorderThickness="1"
                 CornerRadius="18"
-                Height="560"
+                MaxHeight="560"
                 Margin="0,0,0,16">
 
             <Border.Effect>
@@ -228,7 +229,7 @@
                 </Grid>
             </Button>
 
-            <!-- Card 4: Custom Windows ISO -->
+            <!-- Card 4: Verify Windows ISO -->
 
             <Button Grid.Column="6"
                     Style="{StaticResource FeatureCardStyle}"
@@ -257,12 +258,12 @@
                                 Margin="14,0,0,0"
                                 VerticalAlignment="Center">
 
-                        <TextBlock Text="Custom Windows ISO"
+                        <TextBlock Text="Verify Windows ISO"
                                    FontWeight="SemiBold"
                                    Foreground="#E8E0D8"
                                    FontSize="13.5"/>
 
-                        <TextBlock Text="Create your perfect&#x0a;Windows installation media"
+                        <TextBlock Text="Compare the SHA-256 hash&#x0a;with the publisher’s value"
                                    Foreground="#9A9088"
                                    FontSize="12"
                                    TextWrapping="Wrap"
@@ -859,4 +860,5 @@
 
     </Grid>
 
+    </ScrollViewer>
 </UserControl>

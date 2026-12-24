@@ -52,7 +52,7 @@ public static class SystemInfoHelper
         {
         }
 
-        return "Windows 11";
+        return "Windows version unavailable";
     }
 
     public static (string Name, int Cores) GetCpuInfo()

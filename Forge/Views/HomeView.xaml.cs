@@ -74,7 +74,7 @@ public partial class HomeView : UserControl
 
         EssentialSummaryText.Text = tweaks.Count == 0
             ? "Catalog unavailable."
-            : $"{tweaks.Count} safe, reversible tweaks - apply or undo in one click.";
+            : $"{tweaks.Count} tweaks to review.";
 
         StatTweaksText.Text = $"{CountArray(Path.Combine(configDir, "tweaks.json"))} tweaks ready";
 
@@ -92,7 +92,7 @@ public partial class HomeView : UserControl
             }
             catch
             {
-                Dispatcher.Invoke(() => StatusWindows.Text = "Windows 11");
+                Dispatcher.Invoke(() => StatusWindows.Text = "Windows version unavailable");
             }
 
             try
@@ -102,7 +102,7 @@ public partial class HomeView : UserControl
             }
             catch
             {
-                Dispatcher.Invoke(() => StatusCpu.Text = "Detecting...");
+                Dispatcher.Invoke(() => StatusCpu.Text = "Unavailable");
             }
 
             try
@@ -118,11 +118,11 @@ public partial class HomeView : UserControl
             try
             {
                 var (totalGB, speedMHz) = SystemInfoHelper.GetMemoryInfo();
-                Dispatcher.Invoke(() => StatusMemory.Text = speedMHz > 0 ? $"{totalGB} GB @ {speedMHz} MHz" : $"{totalGB} GB");
+                Dispatcher.Invoke(() => StatusMemory.Text = totalGB <= 0 ? "Unavailable" : speedMHz > 0 ? $"{totalGB} GB @ {speedMHz} MHz" : $"{totalGB} GB");
             }
             catch
             {
-                Dispatcher.Invoke(() => StatusMemory.Text = "Detecting...");
+                Dispatcher.Invoke(() => StatusMemory.Text = "Unavailable");
             }
 
             try
@@ -132,12 +132,12 @@ public partial class HomeView : UserControl
                 {
                     string free = freeGB >= 1024 ? $"{freeGB / 1024.0:F1} TB" : $"{freeGB:F1} GB";
                     string total = totalGB >= 1024 ? $"{totalGB / 1024.0:F1} TB" : $"{totalGB:F1} GB";
-                    StatusStorage.Text = $"{free} free / {total} total";
+                    StatusStorage.Text = totalGB <= 0 ? "Unavailable" : $"{free} free / {total} total";
                 });
             }
             catch
             {
-                Dispatcher.Invoke(() => StatusStorage.Text = "Detecting...");
+                Dispatcher.Invoke(() => StatusStorage.Text = "Unavailable");
             }
         });
     }
@@ -166,40 +166,4 @@ public partial class HomeView : UserControl
         }
     }
 
-    private void RecommendedApps_Click(object sender, RoutedEventArgs e) =>
-        (Window.GetWindow(this) as MainWindow)?.NavigateTo("apps");
-
-    private void EssentialTweaks_Click(object sender, RoutedEventArgs e) =>
-        (Window.GetWindow(this) as MainWindow)?.NavigateTo("tweaks");
-
-    private void QuickSetup_Click(object sender, RoutedEventArgs e)
-    {
-        var apps = AppService.LoadApps();
-        int recommendedCount = apps.Count(a => a.Recommended);
-
-        var result = MessageBox.Show(
-            $"QUICK SETUP\n\n" +
-            $"This will set up your PC with recommended settings:\n\n" +
-            $"  APPS ({recommendedCount} recommended)\n" +
-            $"  Install all recommended applications including:\n" +
-            $"  Chrome, Discord, Spotify, Steam, VLC, 7-Zip,\n" +
-            $"  PowerToys, Notepad++, Wallpaper Engine, and more.\n\n" +
-            $"  TWEAKS\n" +
-            $"  Apply essential performance & privacy tweaks\n" +
-            $"  Enable Ultimate Performance power plan\n" +
-            $"  Disable hibernation, telemetry, and background apps\n\n" +
-            $"This process may take several minutes.\n" +
-            $"A system restart is recommended afterward.\n\n" +
-            $"Continue with Quick Setup?",
-            "Forge Quick Setup",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-
-        if (result != MessageBoxResult.Yes)
-        {
-            return;
-        }
-
-        (Window.GetWindow(this) as MainWindow)?.NavigateTo("apps");
-    }
 }

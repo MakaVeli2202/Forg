@@ -298,6 +298,7 @@
 
                                         <Button x:Name="ApplyToggle"
                                                 Content="Apply"
+                                                Visibility="{Binding IsCheckbox, Converter={StaticResource BoolToVis}}"
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Width="100"
                                                 Height="30"
@@ -325,7 +326,7 @@
 
                                 <DataTrigger Binding="{Binding IsApplied}" Value="True">
                                     <Setter TargetName="ApplyToggle" Property="Content" Value="Undo"/>
-                                    <Setter TargetName="ApplyToggle" Property="Background" Value="#0078D4"/>
+                                    <Setter TargetName="ApplyToggle" Property="Background" Value="#824A23"/>
                                 </DataTrigger>
 
                             </DataTemplate.Triggers>

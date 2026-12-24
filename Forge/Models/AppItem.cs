@@ -1,11 +1,10 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
-using System.Windows;
 
 namespace Forge.Models;
 
-public class AppItem : INotifyPropertyChanged
+public partial class AppItem : INotifyPropertyChanged
 {
     private const string PlaceholderIcon =
         "/Assets/Images/Apps/_placeholder.png";
@@ -71,34 +70,6 @@ public class AppItem : INotifyPropertyChanged
 
     [JsonPropertyName("postInstallAction")]
     public string? PostInstallAction { get; set; }
-
-    [JsonIgnore]
-    public string IconDisplay
-    {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(Icon))
-            {
-                return PlaceholderIcon;
-            }
-
-            try
-            {
-                var uri = new Uri(
-                    $"pack://application:,,,{Icon}",
-                    UriKind.Absolute);
-
-                Application.GetResourceStream(uri);
-
-                return Icon;
-            }
-            catch
-            {
-                return PlaceholderIcon;
-            }
-        }
-    }
-
 
     public bool IsSelected
     {

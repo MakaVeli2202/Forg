@@ -23,7 +23,8 @@ public partial class SystemView : UserControl
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = tool,
+                FileName = System.IO.Path.Combine(Environment.SystemDirectory,
+                    tool == "regedit" ? "regedt32.exe" : tool == "control" ? "control.exe" : tool),
                 UseShellExecute = true
             });
         }

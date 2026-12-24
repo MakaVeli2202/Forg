@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Forge.Models;
@@ -46,17 +45,8 @@ public class TweakService
             return _tweaks;
         }
 
-        string path = Path.Combine(
-            AppDomain.CurrentDomain.BaseDirectory,
-            "Config",
-            "tweaks.json");
-
-        if (!File.Exists(path))
-        {
-            Log?.Invoke(this, $"Tweak catalog not found: {path}");
-            _tweaks = [];
-            return _tweaks;
-        }
+        using var catalog = typeof(TweakService).Assembly.GetManifestResourceStream("Forge.Config.tweaks.json")
+            ?? throw new InvalidDataException("Missing built-in tweak catalog.");
 
         var options = new JsonSerializerOptions
         {
@@ -74,7 +64,7 @@ public class TweakService
         };
 
         _tweaks = JsonSerializer
-            .Deserialize<List<TweakItem>>(json: File.ReadAllText(path), options)
+            .Deserialize<List<TweakItem>>(catalog, options)
             ?.OrderBy(t => order.GetValueOrDefault(t.Group, 9))
             .ThenBy(t => t.Name)
             .ToList()
@@ -171,12 +161,16 @@ public class TweakService
 
     public async Task ApplyAsync(TweakItem tweak, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
+        if (tweak.Id is "DisableBitLocker" or "DisableWarningForUnsignedRdp" or "BlockAdobeNet" or "Telemetry")
+            throw new InvalidOperationException("Blocked because this preset changes security controls or downloads unverified content.");
         Log?.Invoke(this, $"Applying tweak: {tweak.Name}");
 
         if (tweak.Services != null)
         {
             foreach (var service in tweak.Services)
             {
+                ct.ThrowIfCancellationRequested();
                 SetService(
                     service,
                     service.StartupType,
@@ -188,6 +182,7 @@ public class TweakService
         {
             foreach (var entry in tweak.Registry.Where(r => r.Values == null))
             {
+                ct.ThrowIfCancellationRequested();
                 WriteValue(entry.Path, entry.Name, entry.Value, entry.Type);
             }
         }
@@ -208,6 +203,7 @@ public class TweakService
         {
             foreach (var service in tweak.Services)
             {
+                ct.ThrowIfCancellationRequested();
                 SetService(
                     service,
                     service.OriginalType,
@@ -239,7 +235,7 @@ public class TweakService
     {
         Log?.Invoke(this, $"{tweak.Name}: {state}");
 
-        if (tweak.Id == "ChangeDns")
+        if (tweak.Id == "changedns")
         {
             await RunDnsScriptAsync(state, ct);
             return;
@@ -266,29 +262,14 @@ public class TweakService
         }
     }
 
-    public async Task RunOosuAsync(CancellationToken ct = default)
+    public Task RunOosuAsync(CancellationToken ct = default)
     {
-        string dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Forge");
-
-        Directory.CreateDirectory(dir);
-
-        string target = Path.Combine(dir, "OOSU10.exe");
-        const string url = "https://dl5.oo-software.com/files/ooshutup10/OOSU10.exe";
-
-        using var http = new HttpClient();
-        byte[] bytes = await http.GetByteArrayAsync(url, ct);
-
-        await File.WriteAllBytesAsync(target, bytes, ct);
-
-        Log?.Invoke(this, "Launching O&O ShutUp10++.");
-
-        Process.Start(new ProcessStartInfo
+        ct.ThrowIfCancellationRequested();
+        Process.Start(new ProcessStartInfo("https://www.oo-software.com/en/shutup10")
         {
-            FileName = target,
             UseShellExecute = true
         });
+        return Task.CompletedTask;
     }
 
     public bool GetUltimatePerformanceActive()
@@ -306,7 +287,8 @@ public class TweakService
         }
     }
 
-    public async Task SetUltimatePerformanceAsync(bool enable, CancellationToken ct = default)    {
+    public async Task SetUltimatePerformanceAsync(bool enable, CancellationToken ct = default)
+    {
         if (enable)
         {
             string output = await RunCaptureAsync("powercfg /duplicatescheme " + UltimatePerfGuid, ct);
@@ -324,24 +306,20 @@ public class TweakService
         }
         else
         {
-            await RunCaptureAsync("powercfg /restoredefaultschemes", ct);
-            Log?.Invoke(this, "Power plans reset to defaults.");
+            await RunCaptureAsync("powercfg /setactive SCHEME_BALANCED", ct);
+            Log?.Invoke(this, "Balanced plan activated.");
         }
     }
 
     private async Task RunDnsScriptAsync(string provider, CancellationToken ct)
     {
-        string dnsJsonPath = Path.Combine(
-            AppDomain.CurrentDomain.BaseDirectory,
-            "Config",
-            "dns.json");
-
-        string dnsJson = File.Exists(dnsJsonPath)
-            ? File.ReadAllText(dnsJsonPath)
-            : "{}";
+        using var config = typeof(TweakService).Assembly.GetManifestResourceStream("Forge.Config.dns.json")
+            ?? throw new InvalidDataException("Missing built-in DNS catalog.");
+        using var reader = new StreamReader(config);
+        string dnsJson = await reader.ReadToEndAsync(ct);
 
         string script = """
-            $DnsConfig = Get-Content -Raw '__DNSJSON__' | ConvertFrom-Json
+            $DnsConfig = '__DNSJSON__' | ConvertFrom-Json
 
             function Set-DnsProvider {
                 param($Provider)
@@ -407,8 +385,7 @@ public class TweakService
                     $ipv4Addresses = @(@($dns.Primary, $dns.Secondary) | Where-Object { $_ })
                     $ipv6Addresses = @(@($dns.Primary6, $dns.Secondary6) | Where-Object { $_ })
 
-                    Set-DnsClientServerAddress -InterfaceIndex $Adapter.ifIndex -ServerAddresses $ipv4Addresses -ErrorAction Stop
-                    Set-DnsClientServerAddress -InterfaceIndex $Adapter.ifIndex -ServerAddresses $ipv6Addresses -ErrorAction Stop
+                    Set-DnsClientServerAddress -InterfaceIndex $Adapter.ifIndex -ServerAddresses ($ipv4Addresses + $ipv6Addresses) -ErrorAction Stop
                 }
 
                 if ($dohSupported -and $dns.DohTemplate) {
@@ -420,7 +397,7 @@ public class TweakService
             """;
 
         script = script
-            .Replace("__DNSJSON__", dnsJsonPath.Replace("'", "''"))
+            .Replace("__DNSJSON__", dnsJson.Replace("'", "''"))
             .Replace("__PROVIDER__", provider.Replace("'", "''"));
 
         await RunPowerShellAsync(script, ct);
@@ -461,7 +438,7 @@ public class TweakService
 
         var psi = new ProcessStartInfo
         {
-            FileName = "sc.exe",
+            FileName = Path.Combine(Environment.SystemDirectory, "sc.exe"),
             Arguments = $"config \"{service.Name}\" start= {ScStartType(startupType)}",
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -470,7 +447,8 @@ public class TweakService
         };
 
         using var process = Process.Start(psi)!;
-        process.WaitForExit(30000);
+        if (!process.WaitForExit(30000) || process.ExitCode != 0)
+            throw new InvalidOperationException("Could not change service startup. Check administrator rights.");
     }
 
     private static string ScStartType(string startupType) =>
@@ -494,10 +472,7 @@ public class TweakService
         {
             using var key = OpenOrCreateKey(path);
 
-            if (key == null)
-            {
-                return;
-            }
+            if (key == null) throw new InvalidOperationException("Registry key unavailable.");
 
             if (value == RemoveEntryToken)
             {
@@ -513,6 +488,7 @@ public class TweakService
                 System.IO.IOException)
         {
             RegistryIssue?.Invoke($"Access denied writing {path}\\{name}");
+            throw;
         }
     }
 
@@ -636,13 +612,15 @@ public class TweakService
             Path.GetTempPath(),
             $"forge_tweak_{Guid.NewGuid():N}.ps1");
 
-        await File.WriteAllTextAsync(tempFile, script, ct);
+        ct.ThrowIfCancellationRequested();
 
         try
         {
+            await File.WriteAllTextAsync(tempFile, "$ErrorActionPreference='Stop'\r\n" + script +
+                "\r\nif ($LASTEXITCODE) { exit $LASTEXITCODE }", System.Text.Encoding.UTF8, ct);
             await RunProcessAsync(
-                "powershell.exe",
-                $"-NoProfile -ExecutionPolicy Bypass -File \"{tempFile}\"",
+                Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                $"-NoProfile -NonInteractive -File \"{tempFile}\"",
                 ct);
         }
         finally
@@ -661,8 +639,8 @@ public class TweakService
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "cmd.exe",
-            Arguments = $"/c {command}",
+            FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            Arguments = $"/d /c {command}",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -672,12 +650,15 @@ public class TweakService
         using var process = Process.Start(psi)!;
         _currentProcess = process;
 
-        string output = await process.StandardOutput.ReadToEndAsync(ct);
-
-        await process.WaitForExitAsync(ct);
-        _currentProcess = null;
-
-        return output;
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+            await Task.WhenAll(output, errors, process.WaitForExitAsync(ct)).ConfigureAwait(false);
+            if (process.ExitCode != 0) throw new InvalidOperationException("Power command failed.");
+            return await output.ConfigureAwait(false);
+        }
+        finally { _currentProcess = null; }
     }
 
     private async Task RunProcessAsync(string fileName, string arguments, CancellationToken ct)
@@ -695,27 +676,17 @@ public class TweakService
         using var process = Process.Start(psi)!;
         _currentProcess = process;
 
-        process.OutputDataReceived += (_, e) =>
+        try
         {
-            if (!string.IsNullOrWhiteSpace(e.Data))
-            {
-                Log?.Invoke(this, e.Data);
-            }
-        };
-
-        process.ErrorDataReceived += (_, e) =>
-        {
-            if (!string.IsNullOrWhiteSpace(e.Data))
-            {
-                Log?.Invoke(this, e.Data);
-            }
-        };
-
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        await process.WaitForExitAsync(ct);
-        _currentProcess = null;
+            await Task.WhenAll(
+                process.StandardOutput.BaseStream.CopyToAsync(Stream.Null),
+                process.StandardError.BaseStream.CopyToAsync(Stream.Null),
+                process.WaitForExitAsync(ct));
+            ct.ThrowIfCancellationRequested();
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException($"PowerShell failed (exit {process.ExitCode}). Check permissions and policy.");
+        }
+        finally { _currentProcess = null; }
     }
 
     public void Cancel()

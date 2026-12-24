@@ -9,11 +9,12 @@ namespace Forge.Views;
 
 public partial class TweaksView : UserControl
 {
-    private const string UltimatePerfId = "UltPerf";
+    private const string UltimatePerfId = "AddUltPerf";
 
     private readonly TweakService _tweakService = new();
     private ICollectionView? _view;
     private bool _isBusy;
+    internal bool IsOperationActive => _isBusy;
     private bool _suppressComboEvents;
 
     public TweaksView()
@@ -171,6 +172,14 @@ public partial class TweaksView : UserControl
             return;
         }
 
+        if (!Confirm(tweak, tweak.Id == "changedns" ? $"Set DNS on all active adapters to {state}" : $"Set to {state}"))
+        {
+            _suppressComboEvents = true;
+            try { combo.SelectedItem = e.RemovedItems.Cast<object>().FirstOrDefault(); }
+            finally { _suppressComboEvents = false; }
+            return;
+        }
+
         await RunExclusiveAsync(
             $"Setting {tweak.Name}: {state}",
             ct => _tweakService.ApplyComboAsync(tweak, state, ct),
@@ -188,11 +197,12 @@ public partial class TweaksView : UserControl
             return;
         }
 
+        if (!Confirm(tweak, "Run")) return;
         switch (tweak.Id)
         {
             case "OOSUbutton":
                 await RunExclusiveAsync(
-                    "Downloading O&O ShutUp10++...",
+                    "Opening O&O website...",
                     ct => _tweakService.RunOosuAsync(ct));
                 break;
 
@@ -229,6 +239,9 @@ public partial class TweaksView : UserControl
             return;
         }
 
+        if (!Confirm(tweak, tweak.IsApplied == true
+            ? (tweak.Id == UltimatePerfId ? "Switch to Balanced" : "Undo") : "Apply")) return;
+
         if (tweak.Id == UltimatePerfId)
         {
             bool enable = tweak.IsApplied != true;
@@ -236,7 +249,7 @@ public partial class TweaksView : UserControl
             await RunExclusiveAsync(
                 enable
                     ? "Enabling Ultimate Performance plan..."
-                    : "Restoring default power plans...",
+                    : "Switching to Balanced...",
                 ct => _tweakService.SetUltimatePerformanceAsync(enable, ct),
                 () => RefreshToggleLabel(button, tweak));
 
@@ -268,10 +281,19 @@ public partial class TweaksView : UserControl
             : tweak.IsApplied == true;
 
         button.Content = applied ? "Undo" : "Apply";
-        button.Background = applied
-            ? (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#0078D4")
-            : (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#FF7A00");
+        button.Background = new System.Windows.Media.SolidColorBrush(applied
+            ? System.Windows.Media.Color.FromRgb(0x82, 0x4A, 0x23)
+            : System.Windows.Media.Color.FromRgb(0xFF, 0x7A, 0x00));
     }
+
+    private static bool Confirm(TweakItem tweak, string action) =>
+        MessageBox.Show($"{action}: {tweak.Name}?\n\n{tweak.Description}\n\n" +
+            $"Registry entries: {tweak.Registry?.Count ?? 0}   Services: {tweak.Services?.Count ?? 0}\n" +
+            "Changes can be permanent. Back up first. Some actions require administrator rights.",
+            "Review tweak", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            == MessageBoxResult.Yes;
+
+    private CancellationTokenSource? _operation;
 
     private async Task RunExclusiveAsync(
         string statusMessage,
@@ -282,7 +304,7 @@ public partial class TweaksView : UserControl
 
         try
         {
-            await action(CancellationToken.None);
+            await action(_operation!.Token);
         }
         catch (OperationCanceledException)
         {
@@ -301,6 +323,7 @@ public partial class TweaksView : UserControl
 
     private void BeginBusy(string message)
     {
+        _operation = new();
         _isBusy = true;
         SetStatus(message);
         SetButtonsEnabled(false);
@@ -308,6 +331,8 @@ public partial class TweaksView : UserControl
 
     private void EndBusy()
     {
+        _operation?.Dispose();
+        _operation = null;
         _isBusy = false;
         SetButtonsEnabled(true);
         SetStatus("Ready");
@@ -338,6 +363,7 @@ public partial class TweaksView : UserControl
         object sender,
         RoutedEventArgs e)
     {
+        _operation?.Cancel();
         _tweakService.Cancel();
     }
 
@@ -363,7 +389,7 @@ public partial class TweaksView : UserControl
             "Continue?",
             "Gaming Preset",
             MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
+            MessageBoxImage.Warning, MessageBoxResult.No);
 
         if (result != MessageBoxResult.Yes)
         {
@@ -393,13 +419,14 @@ public partial class TweaksView : UserControl
         {
             foreach (var tweak in selected)
             {
+                _operation!.Token.ThrowIfCancellationRequested();
                 if (tweak.Id == "AddUltPerf")
                 {
                     bool active = _tweakService.GetUltimatePerformanceActive();
                     if (!active)
                     {
                         LogLine($"Applying: {tweak.Name}");
-                        await _tweakService.SetUltimatePerformanceAsync(true, CancellationToken.None);
+                        await _tweakService.SetUltimatePerformanceAsync(true, _operation!.Token);
                     }
                     continue;
                 }
@@ -411,7 +438,7 @@ public partial class TweaksView : UserControl
                 }
 
                 LogLine($"Applying: {tweak.Name}");
-                await _tweakService.ApplyAsync(tweak, CancellationToken.None);
+                await _tweakService.ApplyAsync(tweak, _operation!.Token);
                 tweak.IsApplied = SafeState(tweak);
             }
 

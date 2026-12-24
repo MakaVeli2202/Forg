@@ -16,6 +16,15 @@ public static class AppService
         if (!File.Exists(path))
             return [];
 
+        try { return ReadCatalog(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static List<AppItem> ReadCatalog(string path)
+    {
         string json = File.ReadAllText(path);
 
         var options = new JsonSerializerOptions
@@ -24,7 +33,8 @@ public static class AppService
         };
 
         return JsonSerializer.Deserialize<List<AppItem>>(json, options)
-               ?.OrderByDescending(app => app.Featured)
+               ?.Where(app => app != null && !string.IsNullOrWhiteSpace(app.Name))
+               .OrderByDescending(app => app.Featured)
                .ThenByDescending(app => app.Recommended)
                .ThenBy(app => app.Category)
                .ThenBy(app => app.Name)

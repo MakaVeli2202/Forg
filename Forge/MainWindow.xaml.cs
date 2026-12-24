@@ -19,6 +19,8 @@ namespace Forge
         {
             InitializeComponent();
 
+            Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+            Height = Math.Min(Height, SystemParameters.WorkArea.Height);
             ActivateNav(BtnHome);
 
             PageTitle.Text = "Home".ToUpperInvariant();
@@ -33,6 +35,7 @@ namespace Forge
             BtnSystem.Tag = null;
             BtnUpdates.Tag = null;
             BtnDrivers.Tag = null;
+            BtnIso.Tag = null;
             BtnSettings.Tag = null;
 
             SetNavColors(IconHomePath, TextHome, false);
@@ -41,6 +44,7 @@ namespace Forge
             SetNavColors(IconSystemPath, TextSystem, false);
             SetNavColors(IconUpdatesPath, TextUpdates, false);
             SetNavColors(IconDriversPath, TextDrivers, false);
+            SetNavColors(IconIsoPath, TextIso, false);
             SetNavColors(IconSettingsPath, TextSettings, false);
         }
 
@@ -54,6 +58,7 @@ namespace Forge
             else if (button == BtnSystem) SetNavColors(IconSystemPath, TextSystem, true);
             else if (button == BtnUpdates) SetNavColors(IconUpdatesPath, TextUpdates, true);
             else if (button == BtnDrivers) SetNavColors(IconDriversPath, TextDrivers, true);
+            else if (button == BtnIso) SetNavColors(IconIsoPath, TextIso, true);
             else if (button == BtnSettings) SetNavColors(IconSettingsPath, TextSettings, true);
         }
 
@@ -95,8 +100,25 @@ namespace Forge
             Close();
         }
 
+        private bool Busy => MainContent.Content is AppsView { IsOperationActive: true }
+            or TweaksView { IsOperationActive: true } or UpdatesView { IsOperationActive: true }
+            or DriversView { IsOperationActive: true };
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!Busy) return;
+            e.Cancel = true;
+            MessageBox.Show("Wait for the current operation to finish before closing Forge.", "Forge");
+        }
+
         public void NavigateTo(string page)
         {
+            if (Busy)
+            {
+                MessageBox.Show("Wait for the current operation to finish before switching pages.", "Forge");
+                return;
+            }
             ResetNavigation();
 
             switch ((page ?? string.Empty).Trim().ToLowerInvariant())
@@ -137,6 +159,12 @@ namespace Forge
                     ActivateNav(BtnDrivers);
                     PageTitle.Text = "DRIVERS";
                     MainContent.Content = new DriversView();
+                    break;
+
+                case "iso":
+                    ActivateNav(BtnIso);
+                    PageTitle.Text = "VERIFY ISO";
+                    MainContent.Content = new IsoView();
                     break;
 
                 case "settings":

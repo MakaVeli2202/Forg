@@ -550,6 +550,9 @@
                                         Width="168"
                                         MinHeight="82"
                                         Cursor="Hand"
+                                        Focusable="True"
+                                        AutomationProperties.Name="{Binding Name}"
+                                        KeyDown="AppCard_KeyDown"
                                         MouseLeftButtonUp="AppCard_MouseLeftButtonUp"
                                         ToolTipService.InitialShowDelay="250"
                                         ToolTipService.ShowDuration="20000">
@@ -587,6 +590,10 @@
                                             <Setter Property="CornerRadius" Value="9"/>
 
                                             <Style.Triggers>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#FFB155"/>
+                                                    <Setter Property="BorderThickness" Value="2"/>
+                                                </Trigger>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter Property="Background" Value="#2D2D30"/>
                                                     <Setter Property="BorderBrush" Value="#535B66"/>
