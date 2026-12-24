@@ -7,7 +7,13 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $process = Start-Process -FilePath (Resolve-Path 'publish\Forge.exe').Path -PassThru
 try {
     if (!$process.WaitForInputIdle(30000)) { throw 'Startup timed out.' }
-    $process.Refresh()
+    $startup = [DateTime]::UtcNow.AddSeconds(40)
+    do {
+        Start-Sleep -Milliseconds 250
+        $process.Refresh()
+        if ($process.HasExited) { throw "Exited on launch ($($process.ExitCode))" }
+    } until ($process.MainWindowHandle -ne [IntPtr]::Zero -or [DateTime]::UtcNow -gt $startup)
+    if ($process.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No window after 40 seconds' }
     $root = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     function Find-Control([string]$id) {
         $condition = [Windows.Automation.PropertyCondition]::new(
