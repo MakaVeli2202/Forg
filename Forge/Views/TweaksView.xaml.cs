@@ -239,8 +239,14 @@ public partial class TweaksView : UserControl
             return;
         }
 
+        if (tweak.IsApplied == true && tweak.Id != UltimatePerfId && !TweakRecovery.CanRestoreCatalogDefaults(tweak))
+        {
+            MessageBox.Show(Window.GetWindow(this), TweakRecovery.Describe(tweak),
+                "Recovery information", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         if (!Confirm(tweak, tweak.IsApplied == true
-            ? (tweak.Id == UltimatePerfId ? "Switch to Balanced" : "Undo") : "Apply")) return;
+            ? (tweak.Id == UltimatePerfId ? "Switch to Balanced" : "Restore defaults") : "Apply")) return;
 
         if (tweak.Id == UltimatePerfId)
         {
@@ -260,7 +266,7 @@ public partial class TweaksView : UserControl
 
         await RunExclusiveAsync(
             undo
-                ? $"Undoing: {tweak.Name}"
+                ? $"Restoring defaults: {tweak.Name}"
                 : $"Applying: {tweak.Name}",
             ct => undo
                 ? _tweakService.UndoAsync(tweak, ct)
@@ -280,7 +286,9 @@ public partial class TweaksView : UserControl
             ? SafeState(tweak) == true
             : tweak.IsApplied == true;
 
-        button.Content = applied ? "Undo" : "Apply";
+        button.Content = !applied ? "Apply"
+            : tweak.Id == UltimatePerfId ? "Balanced"
+            : TweakRecovery.CanRestoreCatalogDefaults(tweak) ? "Restore defaults" : "Recovery info";
         button.Background = new System.Windows.Media.SolidColorBrush(applied
             ? System.Windows.Media.Color.FromRgb(0x82, 0x4A, 0x23)
             : System.Windows.Media.Color.FromRgb(0xFF, 0x7A, 0x00));
@@ -289,7 +297,7 @@ public partial class TweaksView : UserControl
     private static bool Confirm(TweakItem tweak, string action) =>
         MessageBox.Show($"{action}: {tweak.Name}?\n\n{tweak.Description}\n\n" +
             $"Registry entries: {tweak.Registry?.Count ?? 0}   Services: {tweak.Services?.Count ?? 0}\n" +
-            "Changes can be permanent. Back up first. Some actions require administrator rights.",
+            TweakRecovery.Describe(tweak) + "\\n\\nSome actions require administrator rights.",
             "Review tweak", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             == MessageBoxResult.Yes;
 

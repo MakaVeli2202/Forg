@@ -248,12 +248,12 @@
                                 Margin="14,0,0,0"
                                 VerticalAlignment="Center">
 
-                        <TextBlock Text="Verify Windows ISO"
+                        <TextBlock Text="ISO Workshop"
                                    FontWeight="SemiBold"
                                    Foreground="#E8E0D8"
                                    FontSize="13.5"/>
 
-                        <TextBlock Text="Compare the SHA-256 hash&#x0a;with the publisher’s value"
+                        <TextBlock Text="Create or verify Windows media&#x0a;with the publisher’s value"
                                    Foreground="#9A9088"
                                    FontSize="12"
                                    TextWrapping="Wrap"

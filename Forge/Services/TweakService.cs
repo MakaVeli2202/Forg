@@ -197,7 +197,9 @@ public class TweakService
 
     public async Task UndoAsync(TweakItem tweak, CancellationToken ct = default)
     {
-        Log?.Invoke(this, $"Undoing tweak: {tweak.Name}");
+        if (!TweakRecovery.CanRestoreCatalogDefaults(tweak))
+            throw new InvalidOperationException("Forge does not have a complete default restoration for this tweak.");
+        Log?.Invoke(this, $"Restoring catalog defaults: {tweak.Name}");
 
         if (tweak.Services != null)
         {

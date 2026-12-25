@@ -20,11 +20,11 @@ try {
             [Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
         $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
     }
-    foreach ($page in 'Apps','Tweaks','System','Updates','Drivers','Iso','Settings','Home') {
+    foreach ($page in 'Apps','Tweaks','System','Gaming','Updates','Drivers','Iso','Settings','Home') {
         $button = Find-Control "Btn$page"
         if (!$button.Current.IsKeyboardFocusable -or !$button.Current.Name) { throw "Navigation is not keyboard-accessible: $page" }
         $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $title = if ($page -eq 'Iso') { 'VERIFY ISO' } else { $page.ToUpperInvariant() }
+        $title = if ($page -eq 'Iso') { 'ISO WORKSHOP' } else { $page.ToUpperInvariant() }
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
             Start-Sleep -Milliseconds 200
@@ -43,6 +43,15 @@ try {
             } until ($detail -like '*64 hexadecimal*' -or [DateTime]::UtcNow -gt $deadline)
             if ($detail -notlike '*64 hexadecimal*') { throw 'Invalid ISO digest feedback missing.' }
             Write-Host 'PASS invalid ISO digest handled without opening a file'
+            $create = Find-Control 'ShowCreate'
+            $create.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
+            do {
+                Start-Sleep -Milliseconds 200
+                $review = Find-Control 'ReviewBuild'
+            } until ($review -or [DateTime]::UtcNow -gt $deadline)
+            if (!$review -or $review.Current.IsEnabled) { throw 'ISO authoring must require reviewed input.' }
+            Write-Host 'PASS ISO authoring opens with build disabled until paths are selected'
         }
         Write-Host "PASS $page"
     }

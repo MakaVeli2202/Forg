@@ -81,7 +81,7 @@ foreach (var file in Directory.GetFiles("Forge/Views", "*.xaml").Append("Forge/M
 }
 
 var shell = File.ReadAllText("Forge/MainWindow.xaml.cs");
-foreach (string page in new[] { "Home", "Apps", "Tweaks", "System", "Updates", "Drivers", "Iso", "Settings" })
+foreach (string page in new[] { "Home", "Apps", "Tweaks", "System", "Gaming", "Updates", "Drivers", "Iso", "Settings" })
     Check(shell.Contains($"case \"{page.ToLowerInvariant()}\":") && shell.Contains($"new {page}View()"), page + " route");
 
 Check(DriverFilter.Matches("Needs attention only", "Audio", 28), "missing driver visible");
@@ -132,8 +132,176 @@ Check(await IsoVerifier.HashAsync(sample, progress, default) ==
 await Throws<InvalidDataException>(() => IsoVerifier.HashAsync(new MemoryStream(), progress, default), "empty input");
 sample.Position = 0;
 await Throws<OperationCanceledException>(() => IsoVerifier.HashAsync(sample, progress, new CancellationToken(true)), "cancel verification");
+Check(!TweakRecovery.CanRestoreCatalogDefaults(new TweakItem { InvokeScript = "fixture" }),
+    "no pretend rollback for a script without an undo recipe");
+Check(TweakRecovery.CanRestoreCatalogDefaults(new TweakItem
+    { Registry = [new TweakRegistryEntry { OriginalValue = "<RemoveEntry>" }] }),
+    "default restoration recognizes declared registry deletion");
+Check(!TweakRecovery.CanRestoreCatalogDefaults(new TweakItem
+    { Services = [new TweakServiceEntry { StartupType = "Manual" }] }),
+    "default restoration requires every service default");
+Check(!TweakRecovery.CanRestoreCatalogDefaults(new TweakItem
+    { Registry = [new TweakRegistryEntry { Value = "1" }] }),
+    "missing prior catalog value blocks default restoration");
+
+var isoRoot = Directory.CreateTempSubdirectory("forge-iso-test-");
+try
+{
+    string media = Directory.CreateDirectory(Path.Combine(isoRoot.FullName, "Setup media #1")).FullName;
+    string output = Path.Combine(isoRoot.FullName, "created.iso");
+    await Throws<InvalidDataException>(() => Task.FromResult(IsoBuilder.Plan(media, output)), "incomplete setup media rejected");
+    foreach (var (file, size) in new (string, int)[]
+    {
+        ("setup.exe", 20), ("sources/boot.wim", 8), ("sources/install.wim", 12),
+        ("boot/etfsboot.com", 2048), ("efi/microsoft/boot/efisys.bin", 1474560)
+    })
+    {
+        string target = Path.Combine(media, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllBytes(target, new byte[size]);
+    }
+    await Throws<InvalidDataException>(() => Task.FromResult(IsoBuilder.Plan(media, Path.Combine(media, "nested.iso"))),
+        "ISO destination cannot be inside the source");
+    await Throws<InvalidDataException>(() => Task.FromResult(IsoBuilder.Plan(media, output + ".tmp")),
+        "ISO destination extension validated");
+    var isoPlan = IsoBuilder.Plan(media, output);
+    Check(isoPlan.Files.Count == 5 && isoPlan.Bytes > 0, "authoring preview lists and sizes setup files");
+    var stages = new IsoProgressRecorder();
+    string fakeTool = Path.Combine(isoRoot.FullName, "oscdimg fixture.exe");
+    async Task FakeIso(ProcessStartInfo start, IProgress<IsoBuildProgress> _, CancellationToken token)
+    {
+        Check(!start.UseShellExecute && start.FileName == fakeTool &&
+            start.ArgumentList.Count(argument => argument.StartsWith("-bootdata:", StringComparison.Ordinal)) == 1 &&
+            start.ArgumentList.Contains("media") && start.ArgumentList.Contains("image.iso"),
+            "authoring sends one dual-boot argument with no shell");
+        Check(File.Exists(Path.Combine(start.WorkingDirectory, "media", "sources", "install.wim")),
+            "authoring tool sees the staged snapshot");
+        byte[] image = new byte[32 * 2048];
+        int offset = 17 * 2048;
+        "CD001"u8.CopyTo(image.AsSpan(offset + 1));
+        "EL TORITO SPECIFICATION"u8.CopyTo(image.AsSpan(offset + 7));
+        image[offset + 39] = 22;
+        await File.WriteAllBytesAsync(Path.Combine(start.WorkingDirectory, "image.iso"), image, token);
+    }
+    string digest = await IsoBuilder.BuildAsync(isoPlan, fakeTool, stages, default, FakeIso);
+    using (var created = File.OpenRead(output))
+        Check(digest == await IsoVerifier.HashAsync(created, progress, default), "published image hash matches output");
+    Check(stages.Last?.Percent == 100, "authoring reports final hash progress");
+    await Throws<IOException>(() => Task.FromResult(IsoBuilder.Plan(media, output)), "ISO never overwrites an existing file");
+    Check(!Directory.EnumerateDirectories(isoRoot.FullName, ".forge-iso-*").Any(), "successful build removes staging");
+    string failed = Path.Combine(isoRoot.FullName, "failed.iso");
+    var failingPlan = IsoBuilder.Plan(media, failed);
+    await Throws<InvalidDataException>(() => IsoBuilder.BuildAsync(failingPlan, fakeTool, stages, default,
+        (start, _, token) => File.WriteAllTextAsync(Path.Combine(start.WorkingDirectory, "image.iso"), "not an ISO", token)),
+        "invalid authoring output is rejected");
+    Check(!File.Exists(failed) && !Directory.EnumerateDirectories(isoRoot.FullName, ".forge-iso-*").Any(),
+        "failed build publishes nothing and removes staging");
+    using var cancelIso = new CancellationTokenSource();
+    await Throws<OperationCanceledException>(() => IsoBuilder.BuildAsync(failingPlan, fakeTool, stages, cancelIso.Token,
+        (_, _, token) =>
+        {
+            cancelIso.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }), "cancelled authoring publishes nothing");
+    Check(!File.Exists(failed) && !Directory.EnumerateDirectories(isoRoot.FullName, ".forge-iso-*").Any(),
+        "cancelled build removes temporary files");
+    var racePlan = IsoBuilder.Plan(media, failed);
+    await Throws<IOException>(() => IsoBuilder.BuildAsync(racePlan, fakeTool, stages, default,
+        async (start, indicator, token) =>
+        {
+            await FakeIso(start, indicator, token);
+            await File.WriteAllTextAsync(failed, "existing result", token);
+        }), "destination creation race does not overwrite another file");
+    Check(File.ReadAllText(failed) == "existing result", "newly occupied destination stays intact");
+    var changedPlan = IsoBuilder.Plan(media, Path.Combine(isoRoot.FullName, "changed.iso"));
+    File.AppendAllText(Path.Combine(media, "setup.exe"), "changed");
+    await Throws<IOException>(() => IsoBuilder.BuildAsync(changedPlan, fakeTool, stages, default, FakeIso),
+        "source mutation after review is detected");
+
+    if (OperatingSystem.IsWindows() && WindowsAdk.FindOscdimg() != null)
+    {
+        string oscdimg = await WindowsAdk.RequireSignedOscdimgAsync();
+        string actualOutput = Path.Combine(isoRoot.FullName, "adk-synthetic.iso");
+        await IsoBuilder.BuildAsync(IsoBuilder.Plan(media, actualOutput), oscdimg, stages, default);
+        Check(new FileInfo(actualOutput).Length > 32768, "signed Microsoft Oscdimg authors a synthetic image");
+    }
+    else
+    {
+        if (Environment.GetEnvironmentVariable("FORGE_REQUIRE_ADK") == "1")
+            throw new InvalidOperationException("The signed Oscdimg integration is required for this run.");
+        Console.WriteLine("SKIP Oscdimg integration: Windows ADK Deployment Tools were not found.");
+    }
+}
+finally
+{
+    isoRoot.Delete(recursive: true);
+}
+var powerRoot = Directory.CreateTempSubdirectory("forge-power-test-");
+try
+{
+    var original = Guid.Parse("deaf0000-0000-4000-8000-000000000009");
+    var active = original;
+    var target = GamingPower.Profiles.Single(profile => profile.Id == "performance");
+    string history = Path.Combine(powerRoot.FullName, "recovery.json");
+    int changes = 0;
+    bool failNext = false;
+    var power = new GamingPower(history, arguments =>
+    {
+        switch (arguments)
+        {
+            case ["/getactivescheme"]:
+                return Task.FromResult($"Power plan ({active:D})");
+            case ["/list"]:
+                return Task.FromResult($"{original:D} Custom\n{target.Scheme:D} High performance");
+            case ["/setactive", var id]:
+                if (!File.Exists(history)) throw new Exception("The plan changed without a recovery record.");
+                changes++;
+                if (failNext) throw new IOException("simulated Windows failure");
+                active = Guid.Parse(id);
+                return Task.FromResult("");
+            default: throw new Exception("Unexpected argument in PowerCfg fixture.");
+        }
+    });
+    var preview = await power.PreviewAsync(target);
+    Check(changes == 0 && preview.Original == original && !File.Exists(history), "gaming preview is read-only");
+    await Throws<InvalidOperationException>(() => power.PreviewAsync(GamingPower.Profiles[0]), "unavailable power plan rejected");
+    await power.ApplyAsync(preview);
+    Check(active == target.Scheme && power.Pending() == preview, "gaming apply preserves original plan");
+    active = Guid.NewGuid();
+    await Throws<InvalidOperationException>(() => power.RestoreAsync(preview), "rollback respects changes made by other software");
+    active = target.Scheme;
+    await power.RestoreAsync(preview);
+    Check(active == original && !File.Exists(history), "rollback restores exact custom plan and clears record");
+    failNext = true;
+    await Throws<IOException>(() => power.ApplyAsync(preview), "power failure is surfaced");
+    Check(File.Exists(history) && active == original, "power failure retains recovery record");
+    await power.RestoreAsync(preview);
+    Check(!File.Exists(history) && active == original, "reviewed recovery clears a failed operation already at original");
+    active = Guid.NewGuid();
+    int before = changes;
+    await Throws<InvalidOperationException>(() => power.ApplyAsync(preview), "power preview invalidated by external change");
+    Check(changes == before && !File.Exists(history), "stale power preview performs no write");
+    string profilePath = Path.Combine(powerRoot.FullName, "profile.json");
+    GamingPower.Export(profilePath, target);
+    Check(GamingPower.Import(profilePath) == target, "allowlisted gaming profile round-trip");
+    File.WriteAllText(profilePath, """{"Version":1,"Profile":"performance","Script":"ignored"}""");
+    await Throws<JsonException>(() => Task.FromResult(GamingPower.Import(profilePath)), "gaming import rejects script fields");
+    File.WriteAllText(profilePath, """{"Version":1,"Profile":"arbitrary-guid"}""");
+    await Throws<InvalidDataException>(() => Task.FromResult(GamingPower.Import(profilePath)), "gaming import rejects unknown profile");
+}
+finally
+{
+    powerRoot.Delete(recursive: true);
+}
 Console.WriteLine($"{passed} checks passed");
 return 0;
+
+sealed class IsoProgressRecorder : IProgress<IsoBuildProgress>
+{
+    public IsoBuildProgress? Last;
+    public void Report(IsoBuildProgress value) => Last = value;
+}
 
 sealed class ProgressRecorder : IProgress<int>
 {

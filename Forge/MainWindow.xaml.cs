@@ -33,6 +33,7 @@ namespace Forge
             BtnApps.Tag = null;
             BtnTweaks.Tag = null;
             BtnSystem.Tag = null;
+            BtnGaming.Tag = null;
             BtnUpdates.Tag = null;
             BtnDrivers.Tag = null;
             BtnIso.Tag = null;
@@ -42,6 +43,7 @@ namespace Forge
             SetNavColors(IconAppsPath, TextApps, false);
             SetNavColors(IconTweaksPath, TextTweaks, false);
             SetNavColors(IconSystemPath, TextSystem, false);
+            SetNavColors(IconGamingPath, TextGaming, false);
             SetNavColors(IconUpdatesPath, TextUpdates, false);
             SetNavColors(IconDriversPath, TextDrivers, false);
             SetNavColors(IconIsoPath, TextIso, false);
@@ -56,6 +58,7 @@ namespace Forge
             else if (button == BtnApps) SetNavColors(IconAppsPath, TextApps, true);
             else if (button == BtnTweaks) SetNavColors(IconTweaksPath, TextTweaks, true);
             else if (button == BtnSystem) SetNavColors(IconSystemPath, TextSystem, true);
+            else if (button == BtnGaming) SetNavColors(IconGamingPath, TextGaming, true);
             else if (button == BtnUpdates) SetNavColors(IconUpdatesPath, TextUpdates, true);
             else if (button == BtnDrivers) SetNavColors(IconDriversPath, TextDrivers, true);
             else if (button == BtnIso) SetNavColors(IconIsoPath, TextIso, true);
@@ -102,7 +105,8 @@ namespace Forge
 
         private bool Busy => MainContent.Content is AppsView { IsOperationActive: true }
             or TweaksView { IsOperationActive: true } or UpdatesView { IsOperationActive: true }
-            or DriversView { IsOperationActive: true };
+            or DriversView { IsOperationActive: true } or IsoView { IsOperationActive: true }
+            or GamingView { IsOperationActive: true };
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
@@ -149,6 +153,12 @@ namespace Forge
                     MainContent.Content = new SystemView();
                     break;
 
+                case "gaming":
+                    ActivateNav(BtnGaming);
+                    PageTitle.Text = "GAMING";
+                    MainContent.Content = new GamingView();
+                    break;
+
                 case "updates":
                     ActivateNav(BtnUpdates);
                     PageTitle.Text = "UPDATES";
@@ -163,7 +173,7 @@ namespace Forge
 
                 case "iso":
                     ActivateNav(BtnIso);
-                    PageTitle.Text = "VERIFY ISO";
+                    PageTitle.Text = "ISO WORKSHOP";
                     MainContent.Content = new IsoView();
                     break;
 
@@ -178,6 +188,7 @@ namespace Forge
         private void BtnHome_Click(object sender, RoutedEventArgs e) => NavigateTo("home");
         private void BtnApps_Click(object sender, RoutedEventArgs e) => NavigateTo("apps");
         private void BtnTweaks_Click(object sender, RoutedEventArgs e) => NavigateTo("tweaks");
+        private void BtnGaming_Click(object sender, RoutedEventArgs e) => NavigateTo("gaming");
         private void BtnSystem_Click(object sender, RoutedEventArgs e) => NavigateTo("system");
         private void BtnUpdates_Click(object sender, RoutedEventArgs e) => NavigateTo("updates");
         private void BtnDrivers_Click(object sender, RoutedEventArgs e) => NavigateTo("drivers");

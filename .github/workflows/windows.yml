@@ -2,7 +2,7 @@ name: Windows verification
 on:
   pull_request:
   push:
-    branches: [main, improve/forg-reliability]
+    branches: [main, improve/forg-reliability, improve/iso-authoring]
   workflow_dispatch:
   release:
     types: [published]
@@ -19,6 +19,24 @@ jobs:
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           global-json-file: global.json
+      - name: Prepare Microsoft ADK for synthetic ISO integration
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 9
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'ADK tests need a disposable hosted runner.' }
+          $root = Join-Path "${env:ProgramFiles(x86)}" 'Windows Kits/10/Assessment and Deployment Kit/Deployment Tools'
+          if (!(Test-Path (Join-Path $root 'amd64/Oscdimg/oscdimg.exe'))) {
+            $setup = Join-Path $env:RUNNER_TEMP 'adksetup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?linkid=2289980' -OutFile $setup -TimeoutSec 120
+            $sig = Get-AuthenticodeSignature -LiteralPath $setup
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne 'Microsoft Corporation') {
+              throw 'Windows ADK setup failed Microsoft signature verification.'
+            }
+            $result = Start-Process -FilePath $setup -ArgumentList '/quiet','/norestart','/ceip','off','/features','OptionId.DeploymentTools' -WindowStyle Hidden -PassThru
+            if (!$result.WaitForExit(420000) -or $result.ExitCode -notin 0,3010) { throw 'ADK Deployment Tools installation failed.' }
+          }
+          if (!(Test-Path (Join-Path $root 'amd64/Oscdimg/oscdimg.exe'))) { throw 'Signed Oscdimg must be present for release checks.' }
+          'FORGE_REQUIRE_ADK=1' | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Portable regression and process tests
         run: dotnet run --project tests -c Release
       - name: Publish locked Windows package

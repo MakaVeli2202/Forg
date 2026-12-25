@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Forge/Models/AppItem.cs;../Forge/Models/AppStatus.cs;../Forge/Models/TweakItem.cs"/>
-    <Compile Include="../Forge/Services/AppSelectionFile.cs;../Forge/Services/ProcessRunner.cs;../Forge/Services/DetectionService.cs;../Forge/Services/AppCacheService.cs;../Forge/Services/DriverFilter.cs;../Forge/Services/IsoVerifier.cs;../Forge/Services/AppService.cs;../Forge/Services/InstallService.cs;../Forge/Services/WingetPackageManager.cs;../Forge/Services/PackageMAnager/IPackageManager.cs"/>
+    <Compile Include="../Forge/Services/TweakRecovery.cs;../Forge/Services/AppSelectionFile.cs;../Forge/Services/ProcessRunner.cs;../Forge/Services/DetectionService.cs;../Forge/Services/AppCacheService.cs;../Forge/Services/DriverFilter.cs;../Forge/Services/IsoVerifier.cs;../Forge/Services/IsoBuilder.cs;../Forge/Services/WindowsAdk.cs;../Forge/Services/GamingPower.cs;../Forge/Services/AppService.cs;../Forge/Services/InstallService.cs;../Forge/Services/WingetPackageManager.cs;../Forge/Services/PackageMAnager/IPackageManager.cs"/>
     <Content Include="../Forge/Config/*.json" Link="Config/%(Filename)%(Extension)" CopyToOutputDirectory="Always"/>
   </ItemGroup>
 </Project>

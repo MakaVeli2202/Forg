@@ -376,6 +376,26 @@
                             </StackPanel>
                         </Button>
 
+                        <Button x:Name="BtnGaming"
+                                Style="{StaticResource NavButtonStyle}"
+                                ToolTip="Gaming settings and diagnostics"
+                                AutomationProperties.Name="Gaming" Click="BtnGaming_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <Path x:Name="IconGamingPath"
+                                      Data="{StaticResource IconSystem}"
+                                      Stroke="#9A9088"
+                                      StrokeThickness="1.5"
+                                      Width="18" Height="18"
+                                      Stretch="Uniform"
+                                      Margin="0,0,10,0"
+                                      StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TextGaming" Text="Gaming" Foreground="#9A9088" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
                         <Button x:Name="BtnUpdates"
                                 Style="{StaticResource NavButtonStyle}"
                                 ToolTip="Updates - Windows Update"
@@ -418,8 +438,8 @@
 
                         <Button x:Name="BtnIso"
                                 Style="{StaticResource NavButtonStyle}"
-                                ToolTip="Verify Windows ISO"
-                                AutomationProperties.Name="Verify ISO" Click="BtnIso_Click">
+                                ToolTip="Create or verify a Windows ISO"
+                                AutomationProperties.Name="ISO Workshop" Click="BtnIso_Click">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="IconIsoPath"
                                       Data="{StaticResource IconDisc}"
@@ -432,7 +452,7 @@
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round"
                                       VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TextIso" Text="Verify ISO" Foreground="#9A9088" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TextIso" Text="ISO Workshop" Foreground="#9A9088" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 

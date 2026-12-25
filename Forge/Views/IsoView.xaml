@@ -3,6 +3,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="24" MaxWidth="720" HorizontalAlignment="Left">
+            <WrapPanel Margin="0,0,0,20">
+                <Button x:Name="ShowVerify" Content="Verify SHA-256" IsEnabled="False" Click="ShowVerify_Click"
+                        Style="{StaticResource ForgeButtonStyle}" Margin="0,0,8,0"/>
+                <Button x:Name="ShowCreate" Content="Create ISO" Click="ShowCreate_Click"
+                        Style="{StaticResource ForgeButtonStyle}"/>
+            </WrapPanel>
+            <StackPanel x:Name="VerificationPanel">
             <TextBlock Text="Verify a Windows ISO" FontSize="24" FontWeight="SemiBold" Foreground="#FFF3E8"/>
             <TextBlock Text="Use the SHA-256 value published for the exact edition and language. Forge reads the file without mounting or modifying it."
                        TextWrapping="Wrap" Foreground="#C5BBB3" Margin="0,10,0,24"/>
@@ -15,6 +22,40 @@
             <ProgressBar x:Name="Progress" Height="5" Foreground="#FF7A00" AutomationProperties.Name="Verification progress"/>
             <TextBlock x:Name="Status" TextWrapping="Wrap" Foreground="#FFF3E8" AutomationProperties.LiveSetting="Polite" Margin="0,16"/>
             <TextBox x:Name="Actual" IsReadOnly="True" FontFamily="Consolas" AutomationProperties.Name="Calculated SHA-256" Padding="10"/>
+            </StackPanel>
+            <StackPanel x:Name="AuthoringPanel" Visibility="Collapsed">
+                <TextBlock Text="Create a Windows ISO" FontSize="24" FontWeight="SemiBold" Foreground="#FFF3E8"/>
+                <TextBlock Text="Choose a folder containing Windows setup files you have permission to use. Forge makes a copy for the build and requests a BIOS and UEFI boot catalog."
+                           TextWrapping="Wrap" Foreground="#C5BBB3" Margin="0,10,0,14"/>
+                <TextBlock x:Name="ToolStatus" TextWrapping="Wrap" Foreground="#FFB155"
+                           AutomationProperties.LiveSetting="Polite" Margin="0,0,0,10"/>
+                <Button x:Name="OpenAdkGuide" Content="Microsoft ADK instructions" Click="OpenAdkGuide_Click"
+                        HorizontalAlignment="Left" Style="{StaticResource ForgeButtonStyle}" Margin="0,0,0,14"/>
+                <Label Content="_Source folder" Target="{Binding ElementName=BrowseSource}" Foreground="#FFB155"/>
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="BrowseSource" DockPanel.Dock="Right" Content="Browse folder" Click="BrowseSource_Click"
+                            Style="{StaticResource ForgeButtonStyle}" Margin="8,0,0,0"/>
+                    <TextBox x:Name="SourcePath" IsReadOnly="True" Padding="8" AutomationProperties.Name="Windows setup folder"/>
+                </DockPanel>
+                <Label Content="_Output ISO" Target="{Binding ElementName=BrowseOutput}" Foreground="#FFB155"/>
+                <DockPanel Margin="0,0,0,16">
+                    <Button x:Name="BrowseOutput" DockPanel.Dock="Right" Content="Save location" Click="BrowseOutput_Click"
+                            Style="{StaticResource ForgeButtonStyle}" Margin="8,0,0,0"/>
+                    <TextBox x:Name="OutputPath" IsReadOnly="True" Padding="8" AutomationProperties.Name="Destination ISO file"/>
+                </DockPanel>
+                <WrapPanel Margin="0,0,0,12">
+                    <Button x:Name="ReviewBuild" Content="Review and build" Click="ReviewBuild_Click" IsEnabled="False"
+                            Style="{StaticResource ForgeButtonStyle}" Margin="0,0,8,0"/>
+                    <Button x:Name="CancelBuild" Content="Cancel" Click="Cancel_Click" IsEnabled="False"
+                            Style="{StaticResource ForgeButtonStyle}"/>
+                </WrapPanel>
+                <ProgressBar x:Name="BuildProgress" Height="5" Foreground="#FF7A00"
+                             AutomationProperties.Name="ISO build progress"/>
+                <TextBlock x:Name="BuildStatus" TextWrapping="Wrap" Foreground="#FFF3E8"
+                           AutomationProperties.LiveSetting="Polite" Margin="0,12"/>
+                <TextBox x:Name="BuildDigest" IsReadOnly="True" FontFamily="Consolas"
+                         Padding="8" AutomationProperties.Name="New ISO SHA-256" Visibility="Collapsed"/>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
