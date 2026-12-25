@@ -30,7 +30,7 @@
             <TextBlock x:Name="GamingStatus" Foreground="#FFF3E8" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite" Margin="0,6,0,20"/>
             <TextBlock Text="Read-only baseline" FontSize="18" FontWeight="SemiBold" Foreground="#FFB155"/>
-            <TextBlock Text="Review installed hardware and current memory workloads. Use Advanced display for each monitor’s refresh rate and VRR status. Use Display and HDR to check HDR support."
+            <TextBlock Text="Review hardware, current desktop display modes, and memory workloads. Check VRR in Advanced display or your GPU control panel, and use Display and HDR for HDR support."
                        Foreground="#C5BBB3" TextWrapping="Wrap" Margin="0,6,0,10"/>
             <Button x:Name="Baseline" Content="Read baseline" Click="Baseline_Click" HorizontalAlignment="Left" Style="{StaticResource ForgeButtonStyle}"/>
             <TextBox x:Name="BaselineOutput" IsReadOnly="True" TextWrapping="Wrap" Background="#211C19" Foreground="#FFF3E8"

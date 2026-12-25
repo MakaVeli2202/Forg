@@ -107,7 +107,9 @@ public partial class GamingView : UserControl
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
             }
         }
-        return $"CPU: {cpu} ({cores} cores)\nGPU: {SystemInfoHelper.GetGpuInfo()}\nRAM: {ram:N1} GiB\n\n" +
+        var modes = DisplayModeDiagnostics.ReadDesktopModes();
+        string display = modes.Count > 0 ? string.Join("\n", modes) : "Desktop display modes unavailable.";
+        return $"CPU: {cpu} ({cores} cores)\nGPU: {SystemInfoHelper.GetGpuInfo()}\nRAM: {ram:N1} GiB\n{display}\n\n" +
             "Largest process working sets (instantaneous snapshot)\n" +
             string.Join("\n", workloads.OrderByDescending(item => item.Bytes).Take(8)
                 .Select(item => $"{item.Name}  {item.Bytes / (1024d * 1024):N0} MiB"));

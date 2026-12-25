@@ -36,6 +36,11 @@ jobs:
             if (!$result.WaitForExit(420000) -or $result.ExitCode -notin 0,3010) { throw 'ADK Deployment Tools installation failed.' }
           }
           if (!(Test-Path (Join-Path $root 'amd64/Oscdimg/oscdimg.exe'))) { throw 'Signed Oscdimg must be present for release checks.' }
+          $osc = Join-Path $root 'amd64/Oscdimg/oscdimg.exe'
+          $toolSignature = Get-AuthenticodeSignature -LiteralPath $osc
+          Write-Host "Oscdimg signature $($toolSignature.Status): $($toolSignature.StatusMessage)"
+          Write-Host "Oscdimg publisher $($toolSignature.SignerCertificate.Subject)"
+          Get-FileHash -LiteralPath $osc -Algorithm SHA256 | Select-Object -ExpandProperty Hash
           'FORGE_REQUIRE_ADK=1' | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Portable regression and process tests
         run: dotnet run --project tests -c Release

@@ -30,7 +30,8 @@ internal static class WindowsAdk
         const string script = """
             $sig = Get-AuthenticodeSignature -LiteralPath $env:FORGE_ADK_EXECUTABLE
             if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate -and
-                $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -ceq 'Microsoft Corporation') {
+                $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cin @('Microsoft Corporation', 'Microsoft Windows') -and
+                $sig.SignerCertificate.Subject -match '(^|,\s*)O=Microsoft Corporation(,|$)') {
                 [Console]::Write('FORGE_MICROSOFT_SIGNATURE_VALID')
                 exit 0
             }

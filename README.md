@@ -52,7 +52,7 @@ Install Microsoft’s [Windows ADK Deployment Tools](https://learn.microsoft.com
 
 ## Gaming
 
-Use the Gaming page to open the supported Windows settings for Game Mode, capture, per-game GPU settings and display features. [Windows graphics options](https://support.microsoft.com/windows/optimizations-for-windowed-games-in-windows-11-3f006843-2c7e-4ed0-9a5e-fd8a4d77611d) depend on your Windows version and hardware.
+Use the Gaming page to open the supported Windows settings for Game Mode, capture, per-game GPU settings and display features. [Windows graphics options](https://support.microsoft.com/en-us/windows/hardware/display-graphics/optimizations-for-windowed-games-in-windows-11) depend on your Windows version and hardware.
 
 The power controls can preview, apply and restore an existing Balanced, High performance or Power saver plan using the Windows PowerCfg interface. Import/export only selects one of those known profiles. Forge records the exact active plan before applying and stops a rollback if a different plan was selected separately. The per-user record is in LocalAppData/Forge/power-recovery.json. The [read-only baseline script](tools/forge-gaming-baseline.ps1) displays active power plan, adapters and current memory workloads. It makes no settings changes.
 
