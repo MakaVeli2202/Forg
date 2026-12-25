@@ -30,7 +30,9 @@ internal static class WindowsAdk
         const string script = """
             $ErrorActionPreference = 'Stop'
             try {
-                $sig = Get-AuthenticodeSignature -LiteralPath $env:FORGE_ADK_EXECUTABLE
+                $security = [IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Security', 'Microsoft.PowerShell.Security.psd1')
+                Import-Module -Name $security -ErrorAction Stop
+                $sig = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:FORGE_ADK_EXECUTABLE
                 if ($sig.Status -ne 'Valid') {
                     [Console]::Write("ADK_SIGNATURE_STATUS=$($sig.Status)")
                 } elseif (!$sig.SignerCertificate -or
