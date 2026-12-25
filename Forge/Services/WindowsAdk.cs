@@ -28,14 +28,20 @@ internal static class WindowsAdk
             "Install the Deployment Tools feature of Microsoft Windows ADK, then try again.");
 
         const string script = """
-            $sig = Get-AuthenticodeSignature -LiteralPath $env:FORGE_ADK_EXECUTABLE
-            if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate -and
-                $sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cin @('Microsoft Corporation', 'Microsoft Windows') -and
-                $sig.SignerCertificate.Subject -match '(^|,\s*)O=Microsoft Corporation(,|$)') {
-                [Console]::Write('FORGE_MICROSOFT_SIGNATURE_VALID')
-                exit 0
+            $ErrorActionPreference = 'Stop'
+            try {
+                $sig = Get-AuthenticodeSignature -LiteralPath $env:FORGE_ADK_EXECUTABLE
+                if ($sig.Status -ne 'Valid') {
+                    [Console]::Write("ADK_SIGNATURE_STATUS=$($sig.Status)")
+                } elseif (!$sig.SignerCertificate -or
+                    $sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+                    [Console]::Write('ADK_PUBLISHER_MISMATCH')
+                } else {
+                    [Console]::Write('FORGE_MICROSOFT_SIGNATURE_VALID')
+                }
+            } catch {
+                [Console]::Write("ADK_SIGNATURE_CHECK_ERROR=$($_.Exception.GetType().Name)")
             }
-            exit 1
             """;
         var start = new ProcessStartInfo
         {
@@ -55,7 +61,7 @@ internal static class WindowsAdk
             throw new InvalidOperationException("The installed Oscdimg executable did not pass Microsoft signature verification.");
         }
         if (result.Trim() != "FORGE_MICROSOFT_SIGNATURE_VALID")
-            throw new InvalidOperationException("Could not verify the Microsoft signature on Oscdimg.");
+            throw new InvalidOperationException($"Could not verify the Microsoft signature on Oscdimg ({result.Trim()}).");
         return path;
     }
 }
