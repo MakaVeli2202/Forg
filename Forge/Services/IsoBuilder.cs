@@ -118,6 +118,18 @@ internal static class IsoBuilder
                 }
             }
 
+            // Put boot files first, as Microsoft requires for large images.
+            string[] priorities = ["boot/bcd", "boot/boot.sdi", "boot/bootfix.bin", "boot/etfsboot.com",
+                "bootmgr", "bootmgr.efi", "efi/microsoft/boot/bcd", "efi/microsoft/boot/efisys.bin",
+                "sources/boot.wim"];
+            var staged = plan.Files.Select(file => file.RelativePath.Replace('\\', '/'))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // These known filenames use only ASCII, a subset of the Windows ANSI code pages.
+            string order = string.Join("\r\n", priorities.Where(staged.Contains)
+                .Select(path => path.Replace('/', '\\'))) + "\r\n";
+            await File.WriteAllTextAsync(Path.Combine(stage.FullName, "boot-order.txt"), order,
+                System.Text.Encoding.ASCII, token).ConfigureAwait(false);
+
             progress.Report(new IsoBuildProgress("Building the ISO with Windows ADK"));
             await (run ?? RunToolAsync)(Command(tool, stage.FullName), progress, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
@@ -155,7 +167,7 @@ internal static class IsoBuilder
         {
             FileName = tool,
             WorkingDirectory = stage,
-            ArgumentList = { "-m", "-o", "-u2", "-udfver102", "-lFORGE_WIN",
+            ArgumentList = { "-m", "-o", "-u2", "-udfver102", "-lFORGE_WIN", "-yoboot-order.txt",
                 "-bootdata:2#p0,e,bmedia\\boot\\etfsboot.com#pEF,e,bmedia\\efi\\microsoft\\boot\\efisys.bin",
                 "media", "image.iso" },
             UseShellExecute = false,
@@ -168,7 +180,7 @@ internal static class IsoBuilder
     private static bool HasBootRecord(Stream image)
     {
         const int sectorSize = 2048;
-        Span<byte> descriptor = stackalloc byte[43];
+        Span<byte> descriptor = stackalloc byte[75];
         for (int sector = 16; sector < 64 && image.Length >= (sector + 1L) * sectorSize; sector++)
         {
             image.Position = sector * sectorSize;
@@ -176,8 +188,27 @@ internal static class IsoBuilder
             if (descriptor[0] == 0 && descriptor[1..6].SequenceEqual("CD001"u8)
                 && descriptor[7..30].SequenceEqual("EL TORITO SPECIFICATION"u8))
             {
-                uint catalog = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(descriptor[39..]);
-                return catalog >= 16 && (catalog + 1L) * sectorSize <= image.Length;
+                // El Torito stores the catalog LBA after two 32-byte identifiers.
+                uint catalog = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(descriptor[71..]);
+                if (catalog < 16 || (catalog + 1L) * sectorSize > image.Length) return false;
+                image.Position = catalog * (long)sectorSize;
+                Span<byte> entries = stackalloc byte[sectorSize];
+                image.ReadExactly(entries);
+                if (entries[0] != 1 || entries[1] != 0 || entries[30] != 0x55 || entries[31] != 0xaa ||
+                    entries[32] != 0x88) return false;
+
+                for (int offset = 64; offset + 32 < entries.Length && entries[offset] is 0x90 or 0x91;)
+                {
+                    int count = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(entries[(offset + 2)..]);
+                    int sectionEnd = offset + 32 + 32 * count;
+                    if (sectionEnd > entries.Length) return false;
+                    if (entries[offset + 1] == 0xef)
+                        for (int entry = offset + 32; entry < sectionEnd; entry += 32)
+                            if (entries[entry] == 0x88) return true;
+                    if (entries[offset] == 0x91) break;
+                    offset = sectionEnd;
+                }
+                return false;
             }
         }
         return false;

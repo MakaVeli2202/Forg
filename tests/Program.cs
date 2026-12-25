@@ -180,7 +180,16 @@ try
         int offset = 17 * 2048;
         "CD001"u8.CopyTo(image.AsSpan(offset + 1));
         "EL TORITO SPECIFICATION"u8.CopyTo(image.AsSpan(offset + 7));
-        image[offset + 39] = 22;
+        image[offset + 71] = 22;
+        int bootCatalog = 22 * 2048;
+        image[bootCatalog] = 1;
+        image[bootCatalog + 30] = 0x55;
+        image[bootCatalog + 31] = 0xaa;
+        image[bootCatalog + 32] = 0x88;
+        image[bootCatalog + 64] = 0x91;
+        image[bootCatalog + 65] = 0xef;
+        image[bootCatalog + 66] = 1;
+        image[bootCatalog + 96] = 0x88;
         await File.WriteAllBytesAsync(Path.Combine(start.WorkingDirectory, "image.iso"), image, token);
     }
     string digest = await IsoBuilder.BuildAsync(isoPlan, fakeTool, stages, default, FakeIso);
