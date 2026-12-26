@@ -5,6 +5,11 @@ on:
     branches: [main, improve/forg-reliability, improve/iso-authoring, feature/official-apps]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      resume_run:
+        description: Original tag run ID to verify an already uploaded draft
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
@@ -87,7 +92,7 @@ jobs:
 
   attach:
     needs: [verify, catalog-smoke]
-    if: github.ref_type == 'tag' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref_type == 'tag' && github.event_name == 'push') || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.resume_run != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -97,28 +102,68 @@ jobs:
       group: forge-release
       cancel-in-progress: false
     steps:
+      - name: Identify the tested tag and original build
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGINAL: ${{ inputs.resume_run }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          [[ "$repo" == MakaVeli2202/Forg ]]
+          tag="$GITHUB_REF_NAME"
+          sha="$GITHUB_SHA"
+          run="$GITHUB_RUN_ID"
+          if [[ -n "$ORIGINAL" ]]; then
+            [[ "$ORIGINAL" =~ ^[0-9]+$ ]]
+            run="$ORIGINAL"
+            gh api "repos/$repo/actions/runs/$run" > run.json
+            jq -e --arg repo "$repo" '.event == "push" and .head_repository.full_name == $repo and .path == ".github/workflows/windows.yml" and .status == "completed"' run.json
+            tag=$(jq -r .head_branch run.json)
+            sha=$(jq -r .head_sha run.json)
+            gh api "repos/$repo/actions/runs/$run/jobs" | jq -e '[.jobs[] | select((.name == "verify" or .name == "catalog-smoke") and .conclusion == "success") | .name] | unique | length == 2'
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" == "$sha" ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: Forge-win-x64-${{ github.sha }}
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          name: Forge-win-x64-${{ steps.source.outputs.sha }}
       - name: Verify draft before publishing
         env:
           GH_TOKEN: ${{ github.token }}
+          ORIGINAL: ${{ inputs.resume_run }}
+          TAG: ${{ steps.source.outputs.tag }}
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          tag="$TAG"
           repo="$GITHUB_REPOSITORY"
-          [[ "$repo" == MakaVeli2202/Forg && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           files=(Forge-Setup.exe Forge-Windows.zip Forge-Source.zip SHA256SUMS.txt)
           sha256sum --check SHA256SUMS.txt
           previous=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
           [[ "$previous" != "$tag" && "$(printf '%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
-          gh release create "$tag" --repo "$repo" --draft --verify-tag --title "Forge $tag" --generate-notes
-          id=$(gh api "repos/$repo/releases" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id")
-          gh release upload "$tag" --repo "$repo" "${files[@]}"
-          gh api "repos/$repo/releases/$id" > draft.json
+          if [[ -z "$ORIGINAL" ]]; then
+            gh release create "$tag" --repo "$repo" --draft --verify-tag --title "Forge $tag" --generate-notes
+            gh release upload "$tag" --repo "$repo" "${files[@]}"
+          fi
+          for attempt in 1 2 3 4 5; do
+            gh api "repos/$repo/releases?per_page=100" > releases.json
+            id=$(jq -r --arg tag "$tag" '.[] | select(.draft and .tag_name == $tag) | .id' releases.json)
+            if [[ "$id" =~ ^[0-9]+$ ]] && gh api "repos/$repo/releases/$id" > draft.json; then
+              echo "Found draft $id"
+              break
+            fi
+            sleep 4
+          done
+          [[ "$id" =~ ^[0-9]+$ && -s draft.json ]]
           jq -e --arg tag "$tag" '.draft and (.prerelease == false) and .tag_name == $tag and (.assets | length == 4)' draft.json
           for file in "${files[@]}"; do
             hash=$(sha256sum "$file" | cut -d' ' -f1)
+            echo "$file $hash"
             jq -e --arg file "$file" --arg digest "sha256:$hash" --argjson size "$(stat -c%s "$file")" '
               [.assets[] | select(.name == $file and .state == "uploaded" and .size == $size and .size > 0 and .digest == $digest)] | length == 1' draft.json
           done
