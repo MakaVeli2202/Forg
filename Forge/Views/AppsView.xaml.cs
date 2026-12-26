@@ -35,6 +35,9 @@ public partial class AppsView : UserControl
         _spinnerTimer.Interval = TimeSpan.FromMilliseconds(150);
         _spinnerTimer.Tick += SpinnerTimer_Tick;
 
+        SearchBox.TextChanged += SearchBox_TextChanged;
+        CategoriesList.SelectionChanged += CategoriesList_SelectionChanged;
+        SortComboBox.SelectionChanged += SortComboBox_SelectionChanged;
         Loaded += AppsView_Loaded;
         _installService.ProgressChanged += InstallService_ProgressChanged;
         _installService.OutputLine += InstallService_OutputLine;
@@ -99,11 +102,6 @@ public partial class AppsView : UserControl
             LoadApplications();
             UpdateStatistics();
 
-            if (AppsHeaderText is not null)
-            {
-                AppsHeaderText.Text = $"Apps ({_apps.Count})";
-            }
-
             CategoriesList.SelectedIndex = 0;
         }
         finally
@@ -124,6 +122,7 @@ public partial class AppsView : UserControl
         _visibleApps = (apps ?? GetFilteredApps()).ToList();
 
         AppsList.ItemsSource = _visibleApps;
+        AppsHeaderText.Text = $"Apps ({_visibleApps.Count})";
 
         if (EmptyState != null)
         {
@@ -168,7 +167,8 @@ public partial class AppsView : UserControl
             filtered = filtered.Where(a =>
                 a.Name.Contains(
                     SearchBox.Text,
-                    StringComparison.OrdinalIgnoreCase));
+                    StringComparison.OrdinalIgnoreCase) ||
+                a.Tags.Any(tag => tag.Contains(SearchBox.Text, StringComparison.OrdinalIgnoreCase)));
         }
 
         return GetSortedApps(filtered.ToList());
@@ -320,7 +320,7 @@ public partial class AppsView : UserControl
         }
 
         if (MessageBox.Show(
-            $"Installing {selectedApps.Count} apps including dependencies. WinGet agreements will be accepted.\n\n{FormatAppList(selectedApps)}\n\nContinue?",
+            $"Installing {selectedApps.Count} apps including dependencies. GitHub installers open interactively. WinGet agreements apply to WinGet packages.\n\n{FormatAppList(selectedApps)}\n\nContinue?",
             "Review changes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             != MessageBoxResult.Yes) return;
 
@@ -476,7 +476,7 @@ public partial class AppsView : UserControl
         }
 
         if (MessageBox.Show(
-            $"Upgrading {selectedApps.Count} apps including dependencies. WinGet agreements will be accepted.\n\n{FormatAppList(selectedApps)}\n\nContinue?",
+            $"Upgrading {selectedApps.Count} apps including dependencies. GitHub installers open interactively. WinGet agreements apply to WinGet packages.\n\n{FormatAppList(selectedApps)}\n\nContinue?",
             "Review changes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
             != MessageBoxResult.Yes) return;
 
@@ -867,7 +867,7 @@ public partial class AppsView : UserControl
     private static string FormatAppList(IEnumerable<AppItem> apps)
     {
         var names = apps
-            .Select(app => app.IsGitHubSource || !string.IsNullOrEmpty(app.InstallUrl)
+            .Select(app => OfficialInstaller.For(app) != null ? $"{app.Name} (verified GitHub setup)" : app.IsGitHubSource || !string.IsNullOrEmpty(app.InstallUrl)
                 ? $"{app.Name} (manual only)" : app.Name)
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .ToList();

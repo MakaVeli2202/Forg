@@ -1,5 +1,21 @@
 ﻿[
     {
+        "name":  "Miqat",
+        "wingetId":  "",
+        "category":  "Utilities",
+        "description":  "Track daily prayer times and receive reminders on your desktop.",
+        "icon":  "/Assets/Images/Apps/MakaVeli2202.Miqat.png",
+        "source":  "github",
+        "githubRepo":  "MakaVeli2202/Miqat",
+        "homepage":  "https://github.com/MakaVeli2202/Miqat",
+        "publisher":  "MakaVeli2202",
+        "tags":  [
+            "MakaVeli2202",
+            "Miqat"
+        ]
+    },
+
+    {
         "name":  "Visual Studio Code",
         "wingetId":  "Microsoft.VisualStudioCode",
         "category":  "Development",
@@ -1228,7 +1244,8 @@
         "tags":  [
                      "audio",
                      "soundboard",
-                     "voicemeeter"
+                     "voicemeeter",
+                     "MakaVeli2202"
                  ]
     },
     {

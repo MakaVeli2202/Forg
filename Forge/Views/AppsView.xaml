@@ -425,7 +425,7 @@
                             <DataTemplate>
                                 <Border Margin="3"
                                         Padding="8,7"
-                                        Width="168"
+                                        Width="192"
                                         MinHeight="82"
                                         Background="#99252526"
                                         BorderBrush="#2A2A2A"
@@ -556,7 +556,7 @@
 
                                 <Border Margin="3"
                                         Padding="8,7"
-                                        Width="168"
+                                        Width="192"
                                         MinHeight="82"
                                         Cursor="Hand"
                                         Focusable="True"

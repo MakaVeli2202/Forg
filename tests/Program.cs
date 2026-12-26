@@ -31,6 +31,49 @@ async Task Throws<T>(Func<Task> action, string description) where T : Exception
 
 var apps = AppService.LoadApps();
 Check(apps.Count > 0 && apps.All(a => File.Exists("Forge" + a.Icon)), $"{apps.Count} catalog icons");
+var official = apps.Select(OfficialInstaller.For).OfType<OfficialInstaller>().ToList();
+Check(official.Count == 2, "both official installers");
+foreach (var installer in official)
+{
+    if (args is ["official-smoke"])
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
+            !OperatingSystem.IsWindows()) throw new InvalidOperationException("Requires a disposable Windows runner.");
+        Check(!installer.Installed(), "clean runner");
+        await installer.RunAsync(Console.WriteLine, default, launch: async path =>
+        {
+            using var setup = Process.Start(new ProcessStartInfo(path)
+            {
+                UseShellExecute = false,
+                Arguments = "/VERYSILENT /NORESTART /TASKS=\"\""
+            })!;
+            await setup.WaitForExitAsync();
+            Check(setup.ExitCode == 0 && installer.Installed(), $"confirmed {installer.Repo}");
+        });
+        continue;
+    }
+    foreach (var scenario in new[] { "ok", "missing", "prerelease", "digest", "manifest", "redirect", "cancel" })
+    {
+        using var http = new HttpClient(new ReleaseFixture(installer, scenario));
+        using var stop = new CancellationTokenSource();
+        bool launched = false;
+        async Task Run() => await installer.RunAsync(message =>
+        {
+            if (scenario == "cancel" && message.Contains("downloaded")) stop.Cancel();
+        }, stop.Token, http, path =>
+        {
+            launched = File.ReadAllText(path) == "fixture" && Path.GetFileName(path) == installer.FileName;
+            return Task.CompletedTask;
+        });
+        if (scenario == "ok") await Run();
+        else if (scenario == "cancel") await Throws<OperationCanceledException>(Run, scenario);
+        else if (scenario == "missing") await Throws<InvalidOperationException>(Run, scenario);
+        else await Throws<InvalidDataException>(Run, scenario);
+        Check(launched == (scenario == "ok"), $"{installer.FileName} {scenario} launch guard");
+    }
+}
+if (args is ["official-smoke"]) return 0;
 var directory = Directory.CreateTempSubdirectory("forge-selection-");
 try
 {
@@ -121,7 +164,7 @@ await service.UpgradeAppsAsync([first]);
 Check(first.Status == AppStatus.Failed && !log.Contains("private"), "failure redaction");
 await service.InstallAppsAsync([second]);
 Check(!second.IsInstalled && second.Status == AppStatus.Failed, "failed install");
-var manual = apps.Where(a => a.IsGitHubSource || !string.IsNullOrEmpty(a.InstallUrl)).ToList();
+var manual = apps.Where(a => (a.IsGitHubSource && OfficialInstaller.For(a) == null) || !string.IsNullOrEmpty(a.InstallUrl)).ToList();
 await service.InstallAppsAsync(manual);
 Check(fake.Calls == 4 && manual.All(a => !a.IsInstalled), "no unchecked external installs");
 
@@ -326,4 +369,31 @@ sealed class FakeManager : IPackageManager
     public Task InstallAsync(string id, string? source) => Record();
     public Task UpgradeAsync(string id, string? source) => Record();
     public Task UninstallAsync(string id, string? source) => Record();
+}
+
+sealed class ReleaseFixture(OfficialInstaller installer, string scenario) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        string Hash(string value) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+        string name = installer.FileName;
+        string sums = Hash(scenario == "manifest" ? "other" : "fixture") + "  " + name;
+        object Asset(string file, string data) => new
+        {
+            name = file, size = data.Length, digest = "sha256:" + Hash(data),
+            browser_download_url = $"https://github.com/{installer.Repo}/releases/download/v1.2.3/{file}"
+        };
+        var release = new
+        {
+            tag_name = "v1.2.3", draft = false, prerelease = scenario == "prerelease",
+            assets = new[] { Asset(scenario == "missing" ? "other.exe" : name, "fixture"), Asset("SHA256SUMS.txt", sums) }
+        };
+        var url = request.RequestUri!;
+        if (scenario == "redirect" && url.AbsolutePath.EndsWith(name))
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Found)
+                { Headers = { Location = new Uri("https://example.org/untrusted") } });
+        string body = url.Host == "api.github.com" ? JsonSerializer.Serialize(release) :
+            url.AbsolutePath.EndsWith(".txt") ? sums : scenario == "digest" ? "tamper!" : "fixture";
+        return Task.FromResult(new HttpResponseMessage { Content = new StringContent(body) });
+    }
 }

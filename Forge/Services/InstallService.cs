@@ -47,6 +47,8 @@ public class InstallService
                         total,
                         app.Name));
 
+                if (await TryOfficialAsync(app)) continue;
+
                 if (RequiresManualInstall(app))
                 {
                     ManualInstall(app);
@@ -141,6 +143,8 @@ public class InstallService
                         total,
                         app.Name));
 
+                if (await TryOfficialAsync(app)) continue;
+
                 if (RequiresManualInstall(app))
                 {
                     ManualInstall(app);
@@ -217,7 +221,43 @@ public class InstallService
 
     // Stop at a package boundary. Killing an installer mid-write can leave partial changes.
     public bool StopRequested { get; private set; }
-    public void Cancel() => StopRequested = true;
+    private CancellationTokenSource? _download;
+    public void Cancel()
+    {
+        StopRequested = true;
+        _download?.Cancel();
+    }
+
+    private async Task<bool> TryOfficialAsync(AppItem app)
+    {
+        if (OfficialInstaller.For(app) is not { } installer) return false;
+        if (StopRequested)
+        {
+            app.Status = app.IsInstalled ? AppStatus.Installed : AppStatus.Available;
+            return true;
+        }
+        using var download = new CancellationTokenSource();
+        _download = download;
+        try
+        {
+            await installer.RunAsync(line => OutputLine?.Invoke(this, line), download.Token);
+            app.IsInstalled = true;
+            app.Status = AppStatus.Installed;
+        }
+        catch (OperationCanceledException)
+        {
+            StopRequested = true;
+            app.Status = app.IsInstalled ? AppStatus.Installed : AppStatus.Available;
+            OutputLine?.Invoke(this, $"{app.Name} canceled or timed out.");
+        }
+        catch (System.IO.InvalidDataException)
+        {
+            app.Status = AppStatus.Failed;
+            OutputLine?.Invoke(this, $"{app.Name} release verification failed. Setup blocked.");
+        }
+        finally { _download = null; }
+        return true;
+    }
 
     private static bool RequiresManualInstall(AppItem app) =>
         app.IsGitHubSource || !string.IsNullOrWhiteSpace(app.InstallUrl);

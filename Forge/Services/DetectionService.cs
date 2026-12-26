@@ -9,6 +9,12 @@ public class DetectionService
         List<AppItem> apps,
         bool forceRefresh = false)
     {
+        foreach (var app in apps)
+            if (OfficialInstaller.For(app) is { } installer)
+                app.IsInstalled = installer.Installed();
+        apps = apps.Where(app => OfficialInstaller.For(app) == null).ToList();
+        if (apps.Count == 0) return;
+
         if (!forceRefresh)
         {
             var cachedIds = AppCacheService.GetInstalledIds();

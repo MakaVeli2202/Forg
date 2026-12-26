@@ -2,13 +2,26 @@ name: Windows verification
 on:
   pull_request:
   push:
-    branches: [main, improve/forg-reliability, improve/iso-authoring]
+    branches: [main, improve/forg-reliability, improve/iso-authoring, feature/official-apps]
   workflow_dispatch:
   release:
     types: [published]
 permissions:
   contents: read
 jobs:
+  catalog-smoke:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/official-apps'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - name: Verify both official setups on a disposable runner
+        run: dotnet run --project tests -c Release -- official-smoke
   verify:
     runs-on: windows-2025
     timeout-minutes: 20
