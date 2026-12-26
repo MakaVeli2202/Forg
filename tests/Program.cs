@@ -33,7 +33,15 @@ var apps = AppService.LoadApps();
 Check(apps.Count > 0 && apps.All(a => File.Exists("Forge" + a.Icon)), $"{apps.Count} catalog icons");
 var official = apps.Select(OfficialInstaller.For).OfType<OfficialInstaller>().ToList();
 Check(official.Count == 2, "both official installers");
-foreach (var installer in official)
+if (args is ["check-releases"])
+{
+    foreach (var item in official.Append(OfficialInstaller.ForgeSetup))
+        await item.RunAsync(Console.WriteLine, default, proceed: _ => false);
+    return 0;
+}
+Check(!OfficialInstaller.Matches("1.1.1", new Version(1,1,2)), "zero exit with stale registration rejected");
+Check(OfficialInstaller.Matches("1.1.2.0", new Version(1,1,2)), "target registered");
+foreach (var installer in args is ["official-smoke"] ? official.AsEnumerable() : official.Append(OfficialInstaller.ForgeSetup))
 {
     if (args is ["official-smoke"])
     {
@@ -41,7 +49,8 @@ foreach (var installer in official)
             Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted" ||
             !OperatingSystem.IsWindows()) throw new InvalidOperationException("Requires a disposable Windows runner.");
         Check(!installer.Installed(), "clean runner");
-        await installer.RunAsync(Console.WriteLine, default, launch: async path =>
+        Version? target = null;
+        await installer.RunAsync(Console.WriteLine, default, proceed: v => { target = v; return true; }, launch: async path =>
         {
             using var setup = Process.Start(new ProcessStartInfo(path)
             {
@@ -49,11 +58,11 @@ foreach (var installer in official)
                 Arguments = "/VERYSILENT /NORESTART /TASKS=\"\""
             })!;
             await setup.WaitForExitAsync();
-            Check(setup.ExitCode == 0 && installer.Installed(), $"confirmed {installer.Repo}");
+            Check(setup.ExitCode == 0 && target != null && installer.Installed(target), $"confirmed {installer.Repo}");
         });
         continue;
     }
-    foreach (var scenario in new[] { "ok", "missing", "prerelease", "digest", "manifest", "redirect", "cancel" })
+    foreach (var scenario in new[] { "ok", "missing", "prerelease", "digest", "manifest", "draft", "badtag", "size", "redirect", "cancel" })
     {
         using var http = new HttpClient(new ReleaseFixture(installer, scenario));
         using var stop = new CancellationTokenSource();
@@ -380,12 +389,12 @@ sealed class ReleaseFixture(OfficialInstaller installer, string scenario) : Http
         string sums = Hash(scenario == "manifest" ? "other" : "fixture") + "  " + name;
         object Asset(string file, string data) => new
         {
-            name = file, size = data.Length, digest = "sha256:" + Hash(data),
+            name = file, size = data.Length + (scenario == "size" ? 1 : 0), digest = "sha256:" + Hash(data),
             browser_download_url = $"https://github.com/{installer.Repo}/releases/download/v1.2.3/{file}"
         };
         var release = new
         {
-            tag_name = "v1.2.3", draft = false, prerelease = scenario == "prerelease",
+            tag_name = scenario == "badtag" ? "v01.2.3" : "v1.2.3", draft = scenario == "draft", prerelease = scenario == "prerelease",
             assets = new[] { Asset(scenario == "missing" ? "other.exe" : name, "fixture"), Asset("SHA256SUMS.txt", sums) }
         };
         var url = request.RequestUri!;

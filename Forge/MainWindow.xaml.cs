@@ -25,6 +25,21 @@ namespace Forge
 
             PageTitle.Text = "Home".ToUpperInvariant();
             MainContent.Content = new HomeView();
+            if (SettingsView.AutoEnabled) Loaded += CheckStable;
+        }
+
+        private async void CheckStable(object sender, RoutedEventArgs e)
+        {
+            Loaded -= CheckStable;
+            try
+            {
+                await Services.OfficialInstaller.ForgeSetup.RunAsync(_ => { }, default, proceed: version =>
+                {
+                    if (version > SettingsView.Current) TextSettings.Text = "Settings • Update";
+                    return false;
+                });
+            }
+            catch { BtnSettings.ToolTip = "Update unavailable. Retry in Settings."; }
         }
 
         private void ResetNavigation()
@@ -106,7 +121,7 @@ namespace Forge
         private bool Busy => MainContent.Content is AppsView { IsOperationActive: true }
             or TweaksView { IsOperationActive: true } or UpdatesView { IsOperationActive: true }
             or DriversView { IsOperationActive: true } or IsoView { IsOperationActive: true }
-            or GamingView { IsOperationActive: true };
+            or SettingsView { IsOperationActive: true } or GamingView { IsOperationActive: true };
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {

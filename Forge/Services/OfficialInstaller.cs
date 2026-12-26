@@ -23,7 +23,13 @@ internal sealed record OfficialInstaller(string Repo, string FileName, string Un
             _ => null
         };
 
-    internal bool Installed()
+    internal static readonly OfficialInstaller ForgeSetup = new("MakaVeli2202/Forg", "Forge-Setup.exe", "Forg.MakaVeli2202_is1");
+
+    internal static bool Matches(string? display, Version target) =>
+        Version.TryParse(display, out var actual) && actual.Build >= 0 &&
+        actual.Revision <= 0 && actual.ToString(3) == target.ToString(3);
+
+    internal bool Installed(Version? target = null)
     {
         if (!OperatingSystem.IsWindows()) return false;
         foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
@@ -31,7 +37,7 @@ internal sealed record OfficialInstaller(string Repo, string FileName, string Un
         {
             using var root = RegistryKey.OpenBaseKey(hive, view);
             using var key = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + UninstallId);
-            if (key != null) return true;
+            if (key != null && (target == null || Matches(key.GetValue("DisplayVersion") as string, target))) return true;
         }
         return false;
     }
@@ -42,7 +48,9 @@ internal sealed record OfficialInstaller(string Repo, string FileName, string Un
     });
 
     internal async Task RunAsync(Action<string> log, CancellationToken token,
-        HttpClient? client = null, Func<string, Task>? launch = null)
+        HttpClient? client = null, Func<string, Task>? launch = null,
+        Func<Version, bool>? proceed = null, Func<string, Version, string, int, bool>? handoff = null,
+        Action<int>? progress = null)
     {
         client ??= Client;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -76,6 +84,7 @@ internal sealed record OfficialInstaller(string Repo, string FileName, string Un
                     if (output != null && total / 1048576 > last)
                     {
                         last = total / 1048576;
+                        progress?.Invoke((int)(100L * total / limit));
                         log($"{FileName}: {last} MiB downloaded");
                     }
                 }
@@ -90,7 +99,8 @@ internal sealed record OfficialInstaller(string Repo, string FileName, string Un
         var release = json.RootElement;
         string tag = release.GetProperty("tag_name").GetString() ?? "";
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
-            !Regex.IsMatch(tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z")) throw new InvalidDataException();
+            !Regex.IsMatch(tag, @"\Av(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}\z") ||
+            !Version.TryParse(tag[1..], out var targetVersion)) throw new InvalidDataException();
         var assets = release.GetProperty("assets").EnumerateArray().ToArray();
         JsonElement Find(string name) => assets.Single(a => a.GetProperty("name").GetString() == name);
         string Url(JsonElement a)
@@ -108,19 +118,27 @@ internal sealed record OfficialInstaller(string Repo, string FileName, string Un
         string source = Url(setup);
         int size = setup.GetProperty("size").GetInt32();
         if (size is <= 0 or > 536870912) throw new InvalidDataException();
+        if (!Regex.IsMatch(setup.GetProperty("digest").GetString() ?? "", @"\Asha256:[a-fA-F0-9]{64}\z"))
+            throw new InvalidDataException();
         string? expected = null;
         const string sums = "SHA256SUMS.txt";
-        if (Repo.EndsWith("/SoundFX-Studio", StringComparison.Ordinal) ||
+        if (this == ForgeSetup || Repo.EndsWith("/SoundFX-Studio", StringComparison.Ordinal) ||
             assets.Any(a => a.GetProperty("name").GetString() == sums))
         {
             var manifest = Find(sums);
             var bytes = await Fetch(Url(manifest), 65536, true);
+            if (bytes.Length != manifest.GetProperty("size").GetInt32()) throw new InvalidDataException();
             Verify(manifest, SHA256.HashData(bytes));
             expected = Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF').Split('\n')
                 .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
                 .Single(parts => parts.Length == 2 && parts[1].TrimStart('*') == FileName)[0];
         }
 
+        if (expected != null && !string.Equals("sha256:" + expected, setup.GetProperty("digest").GetString(),
+            StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
+        if (proceed != null && !proceed(targetVersion)) return;
+
+        bool transferred = false;
         var dir = Directory.CreateTempSubdirectory("Forge-");
         string path = Path.Combine(dir.FullName, FileName);
         try
@@ -134,24 +152,27 @@ internal sealed record OfficialInstaller(string Repo, string FileName, string Un
                 throw new InvalidDataException();
             log($"Verified {FileName} {tag}. Cancel in Setup once it opens.");
             ct.ThrowIfCancellationRequested();
-            await (launch ?? LaunchAsync)(path);
+            if (handoff != null)
+                transferred = handoff(path, targetVersion, Convert.ToHexString(hash), size);
+            else if (launch != null) await launch(path);
+            else await LaunchAsync(path, targetVersion);
         }
         finally
         {
-            try { File.Delete(path); dir.Delete(); }
+            if (!transferred) try { File.Delete(path); dir.Delete(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { log("Could not remove temporary installer."); }
         }
     }
 
-    private async Task LaunchAsync(string path)
+    private async Task LaunchAsync(string path, Version target)
     {
         using var process = Process.Start(new ProcessStartInfo(path, "/NORESTART")
         {
             UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)!
         }) ?? throw new InvalidOperationException();
-        await process.WaitForExitAsync();
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(15));
         if (process.ExitCode is 2 or 5) throw new OperationCanceledException();
-        if (process.ExitCode != 0 || !Installed()) throw new InvalidOperationException();
+        if (process.ExitCode != 0 || !Installed(target)) throw new InvalidOperationException($"Setup did not register {target}.");
     }
 }

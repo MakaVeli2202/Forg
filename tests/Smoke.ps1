@@ -3,7 +3,17 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Requires a disposable GitHub-hosted runner.'
 }
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
+$shots = New-Item -ItemType Directory -Force -Path screenshots
+function Save-Screen($name) {
+    $rect = $root.Current.BoundingRectangle
+    $image = [Drawing.Bitmap]::new([int]$rect.Width,[int]$rect.Height)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    try {
+        $graphics.CopyFromScreen([int]$rect.Left,[int]$rect.Top,0,0,$image.Size)
+        $image.Save((Join-Path $shots.FullName "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $graphics.Dispose(); $image.Dispose() }
+}
 $process = Start-Process -FilePath (Resolve-Path 'publish\Forge.exe').Path -PassThru
 try {
     if (!$process.WaitForInputIdle(30000)) { throw 'Startup timed out.' }
@@ -52,6 +62,20 @@ try {
             } until ($review -or [DateTime]::UtcNow -gt $deadline)
             if (!$review -or $review.Current.IsEnabled) { throw 'ISO authoring must require reviewed input.' }
             Write-Host 'PASS ISO authoring opens with build disabled until paths are selected'
+        }
+        Save-Screen $page
+        if ($page -eq 'Settings') {
+            $check = Find-Control 'UpdateButton'
+            $check.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 100
+            Save-Screen 'UpdateCheck'
+            $deadline = [DateTime]::UtcNow.AddSeconds(50)
+            do {
+                Start-Sleep -Milliseconds 200
+                $status = (Find-Control 'UpdateStatus').Current.Name
+            } until ($check.Current.IsEnabled -or [DateTime]::UtcNow -gt $deadline)
+            Save-Screen 'UpdateResult'
+            if ($status -notlike 'Up to date*') { throw "Update check failed $status" }
         }
         Write-Host "PASS $page"
     }

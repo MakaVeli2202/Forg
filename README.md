@@ -17,7 +17,9 @@ On Linux add `-p:EnableWindowsTargeting=true` to publish. The executable require
 
 ## Optional per-user installation
 
-Close Forge. Preview with `./install.ps1 -WhatIf`, then run `./install.ps1` and review the prompt. The installer builds this checkout and retains the previous directory alongside the new installation. Launch from the Start menu.
+In Settings choose **Check for updates**. Confirm the verified download to close Forge and open Setup. From a reviewed checkout, ./install.ps1 runs verified stable Setup. Portable copies remain separate from the installed app.
+
+Close Forge before building from source. Preview with `./install.ps1 -Source -WhatIf`, then run `./install.ps1 -Source` and review the prompt. The installer builds this checkout and retains the previous directory alongside the new installation. Launch from the Start menu.
 
 Preview removal with `./uninstall.ps1 -WhatIf`. Running `./uninstall.ps1` moves the folder aside and removes matching startup and shortcut entries. Backups remain on disk. To roll back, close Forge, move the current installation aside and restore the saved directory to `%LOCALAPPDATA%\Forge`. Restore any desired shortcut and startup settings separately. Restoring Forge does not undo Windows changes.
 

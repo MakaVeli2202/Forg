@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid Margin="20">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><Grid Margin="20">
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -56,7 +56,12 @@
                                    Margin="16,0,0,0"/>
 
                     </StackPanel>
-
+                    <TextBlock x:Name="UpdateStatus" Text="Stable releases from MakaVeli2202/Forg" Foreground="#E8E0D8" Margin="0,10,0,6"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="UpdateButton" Content="Check for updates" Click="Update_Click" Style="{StaticResource ForgeButtonStyle}"/>
+                        <Button x:Name="CancelUpdate" Content="Cancel" Visibility="Collapsed" Click="CancelUpdate_Click" Style="{StaticResource ForgeButtonStyle}" Margin="8,0,0,0"/>
+                    </StackPanel>
+                    <CheckBox x:Name="AutoUpdate" Content="Check at startup" Foreground="#E8E0D8" Margin="0,8,0,0" Click="AutoUpdate_Click"/>
                 </StackPanel>
 
             </StackPanel>
@@ -133,7 +138,7 @@
                           Checked="Startup_Changed"
                           Unchecked="Startup_Changed"/>
 
-                <TextBlock Text="Forge always runs elevated; the dark forge theme is baked in."
+                <TextBlock Text="Updates require confirmation before installation."
                            FontSize="11.5"
                            Foreground="#6E6460"
                            Margin="0,10,0,0"/>
@@ -142,6 +147,6 @@
 
         </Border>
 
-    </Grid>
+    </Grid></ScrollViewer>
 
 </UserControl>

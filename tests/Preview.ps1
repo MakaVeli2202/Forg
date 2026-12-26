@@ -9,6 +9,7 @@ try {
     $sentinel = Join-Path $folder.FullName 'Forge.exe'
     Set-Content -LiteralPath $sentinel -Value 'fixture'
     & "$PSScriptRoot/../install.ps1" -WhatIf
+    & "$PSScriptRoot/../install.ps1" -Source -WhatIf
     & "$PSScriptRoot/../uninstall.ps1" -WhatIf
     if ((Get-Content -LiteralPath $sentinel) -ne 'fixture' -or @(Get-ChildItem $root).Count -ne 1) {
         throw 'Preview changed fixture'

@@ -3,14 +3,13 @@ on:
   pull_request:
   push:
     branches: [main, improve/forg-reliability, improve/iso-authoring, feature/official-apps]
+    tags: ['v*']
   workflow_dispatch:
-  release:
-    types: [published]
 permissions:
   contents: read
 jobs:
   catalog-smoke:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/official-apps'
+    if: github.event_name != 'pull_request'
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -64,6 +63,11 @@ jobs:
         run: |
           ./tests/Preview.ps1
           ./tests/Smoke.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Forge-screenshots
+          path: screenshots/*.png
       - name: Verify pinned Inno Setup package
         run: |
           $tools = Join-Path $env:RUNNER_TEMP 'inno.zip'
@@ -72,6 +76,8 @@ jobs:
           Expand-Archive -LiteralPath $tools -DestinationPath "$env:RUNNER_TEMP\inno"
       - name: Build installer and verify archives
         run: ./build-release.ps1
+      - name: Upgrade installed v1.1.1 and launch
+        run: ./tests/Upgrade.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Forge-win-x64-${{ github.sha }}
@@ -80,27 +86,41 @@ jobs:
           retention-days: 7
 
   attach:
-    needs: verify
-    if: github.ref_type == 'tag' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+    needs: [verify, catalog-smoke]
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
       actions: read
     concurrency:
-      group: forge-release-${{ github.ref_name }}
+      group: forge-release
       cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: Forge-win-x64-${{ github.sha }}
-      - name: Attach verified files to an existing stable release
+      - name: Verify draft before publishing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          state=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')
-          [[ "$state" == false ]]
+          tag="$GITHUB_REF_NAME"
+          repo="$GITHUB_REPOSITORY"
+          [[ "$repo" == MakaVeli2202/Forg && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          files=(Forge-Setup.exe Forge-Windows.zip Forge-Source.zip SHA256SUMS.txt)
           sha256sum --check SHA256SUMS.txt
-          gh release upload "$GITHUB_REF_NAME" Forge-Setup.exe Forge-Windows.zip Forge-Source.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
+          previous=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+          [[ "$previous" != "$tag" && "$(printf '%s\n' "$previous" "$tag" | sort -V | tail -1)" == "$tag" ]]
+          gh release create "$tag" --repo "$repo" --draft --verify-tag --title "Forge $tag" --generate-notes
+          id=$(gh api "repos/$repo/releases" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id")
+          gh release upload "$tag" --repo "$repo" "${files[@]}"
+          gh api "repos/$repo/releases/$id" > draft.json
+          jq -e --arg tag "$tag" '.draft and (.prerelease == false) and .tag_name == $tag and (.assets | length == 4)' draft.json
+          for file in "${files[@]}"; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg file "$file" --arg digest "sha256:$hash" --argjson size "$(stat -c%s "$file")" '
+              [.assets[] | select(.name == $file and .state == "uploaded" and .size == $size and .size > 0 and .digest == $digest)] | length == 1' draft.json
+          done
+          [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$previous" ]]
+          gh api -X PATCH "repos/$repo/releases/$id" -F draft=false -f make_latest=true --silent
